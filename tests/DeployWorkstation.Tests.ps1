@@ -487,7 +487,8 @@ Describe 'Appx removal list' {
     It 'recognises Appx error codes from the message or the HResult' {
         $byText = [System.Management.Automation.ErrorRecord]::new([Exception]::new('Deployment failed with HRESULT: 0x80073CFA'), 'x', 'NotSpecified', $null)
         Test-AppxErrorCode $byText '0x80073CFA' | Should -Be $true
-        $ex = [Exception]::new('Removal failed'); $ex.HResult = -2147009286
+        # HResult is read-only on .NET Framework (Windows PowerShell 5.1); set it via the constructor
+        $ex = [System.Runtime.InteropServices.COMException]::new('Removal failed', -2147009286)
         $byHr = [System.Management.Automation.ErrorRecord]::new($ex, 'x', 'NotSpecified', $null)
         Test-AppxErrorCode $byHr '0x80073CFA' | Should -Be $true
         Test-AppxErrorCode $byHr '0x80073CF1' | Should -Be $false
