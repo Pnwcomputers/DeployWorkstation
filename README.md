@@ -19,7 +19,25 @@ A PowerShell-based, automated provisioning solution that transforms Windows 10 &
 
 ---
 
-# 📌 Version 5.4
+# 📌 Version 5.5
+
+## 🧹 Removal & Compatibility Fixes in v5.5
+
+| # | Area | Issue | Fix |
+|---|------|-------|-----|
+| 1 | winget uninstall | `--disable-interactivity` was splatted as a bare string, which PowerShell passes **one character per argument**, so every winget uninstall failed with an argument error on current winget. | Passed as a single argument (regression test added). |
+| 2 | winget uninstall | Names like `Xbox`, `Teams` and `Microsoft Family` match several packages; winget refuses with `0x8A150015` and nothing was removed. | Each match is now removed by its exact package ID. |
+| 3 | Store app removal | Apps were removed before being deprovisioned, bundles (e.g. Clipchamp, new Teams) were not targeted as bundles, and `*Microsoft.Teams*` matched neither Teams package. | Deprovisioned first, then removed for every user with bundle handling and a per-user fallback; Teams patterns are now `*MSTeams*` and `*MicrosoftTeams*`. |
+| 4 | Sponsored apps | LinkedIn was the only sponsored app covered. | Facebook, Messenger, Instagram, WhatsApp, X/Twitter, TikTok, Spotify, Disney+, Netflix, Hulu, Prime Video, Amazon, Candy Crush and other King games, Shazam, Duolingo, Pandora, Flipboard, Viber, Photoshop Express, Store McAfee and Dropbox OEM, plus Microsoft consumer apps (News, Weather, Solitaire, Tips, Get Help, Feedback Hub, Office hub, Xbox app and Windows 10 extras). |
+| 5 | Reinstalls | Windows silently reinstalled sponsored apps and kept suggesting them. | New step turns off sponsored installs and suggestions for every existing profile **and the Default profile used for new users**, removes OneDrive auto-setup for new users, and writes the consumer-experience policies (honoured on Enterprise/Education). |
+| 6 | Missing winget | No winget aborted the whole run, so nothing was removed or configured. | Only app install/update needs winget; removal and configuration always run. winget is also found in the App Installer package folder when the per-user alias is missing (different admin account). |
+| 7 | Older Windows | The script assumed a current Windows 10/11. | Legacy mode for Windows 10 before 1809, 8.1 and 7 SP1 (see [Compatibility](#-compatibility)); cmdlets and parameters are detected at run time. |
+| 8 | Execution policy | A Group Policy execution policy made `Set-ExecutionPolicy` print a red error at start-up. | Error suppressed (the launchers already pass `-ExecutionPolicy Bypass`). |
+| 9 | Edition detection | Home edition was detected from the localized OS name, so non-English Home installs were treated as Pro. | Uses the registry `EditionID`. |
+| 10 | PowerShell 5.1 | Non-ASCII characters in a BOM-less file can be misread by Windows PowerShell 5.1. | Script is plain ASCII (test enforces it). |
+
+<details>
+<summary>🐛 Reliability Fixes in v5.4</summary>
 
 ## 🐛 Reliability Fixes in v5.4
 
@@ -36,6 +54,8 @@ A PowerShell-based, automated provisioning solution that transforms Windows 10 &
 | 9 | Unattended use | Always waited for Enter, blocking RMM/scheduled runs; a critical error closed the window before it could be read. | New `-NoPause` switch (the launchers pass it and pause themselves); critical errors now pause too. |
 | 10 | Read-only media | A write-protected USB stick or share broke logging. | Log/report fall back to `%ProgramData%\DeployWorkstation`. |
 | 11 | CI | Every CI run since v5.3 failed before running a single test (`-OutputFormat` isn't valid in Pester 5). | Workflow uses the Pester 5 configuration API (PowerShell 7 and Windows PowerShell 5.1); 59 tests incl. new unit tests of exit-code handling, ID resolution, retries, uninstall-string parsing and the report. |
+
+</details>
 
 <details>
 <summary>🐛 Bugs Fixed in v5.3</summary>
@@ -108,9 +128,11 @@ Other reliability improvements: `--include-unknown` on upgrades (handles apps wh
 
 ### UWP Applications Removed
 
+Store apps are deprovisioned (so new users don't get them) and removed for **every** user profile. The full list is `$script:AppxRemovalPatterns` in `DeployWorkstation.ps1`; delete a line there to keep an app.
+
 - 📧 New Outlook (Microsoft.OutlookForWindows)
 - 🤖 Copilot Assistant
-- 👥 Microsoft Teams (Consumer)
+- 👥 Microsoft Teams (new Teams `MSTeams` and Windows 11 Teams chat `MicrosoftTeams`)
 - 🎬 Clipchamp Video Editor
 - 👨‍👩‍👧‍👦 Family Safety & Parental Controls
 - ☁️ OneDrive Sync Client (Appx + OEM binary)
@@ -120,6 +142,18 @@ Other reliability improvements: `--include-unknown` on upgrades (handles apps wh
 - 🥽 Mixed Reality Portal
 - 🖥️ Remote Desktop App
 - 🆘 Quick Assist
+- 📰 Microsoft consumer apps: News, Weather, Solitaire, Tips, Get Help, Feedback Hub, Microsoft 365 (Office) hub, Xbox app, and on Windows 10 People, Maps, Messaging, Mobile Plans, 3D Builder, 3D Viewer, Print 3D
+- 📣 Sponsored apps: LinkedIn, Facebook, Messenger, Instagram, WhatsApp, X/Twitter, TikTok, Spotify, Disney+, Netflix, Hulu, Prime Video, Amazon, Candy Crush and other King games, Shazam, Duolingo, Pandora, Flipboard, Viber, Photoshop Express, McAfee (Store edition), Dropbox OEM
+
+Never removed: Microsoft Store, App Installer (winget), Calculator, Photos, Camera, Notepad, Paint, Snipping Tool, Terminal, Media Player, Windows Security.
+
+### Sponsored App Reinstall Prevention
+
+- Turns off silent installs of "suggested" apps and Start/Settings/tips suggestions for every existing profile and the **Default profile** that new accounts are created from (works on Home and Pro)
+- Removes the OneDrive auto-setup entry from the Default profile so new users don't get OneDrive reinstalled
+- Writes the `CloudContent` consumer-experience policies (`DisableWindowsConsumerFeatures` and related). Windows honours these on Enterprise and Education only
+
+> **What can't be removed this way:** on Windows 11 Home and Pro, the Instagram / LinkedIn / Spotify style icons in a *new* user's Start menu are often not installed apps but promotional pins that download the app on first click. They aren't packages, so there is nothing to uninstall; Microsoft only offers a policy to remove them on Enterprise and Education. They can be unpinned, or replaced by deploying a custom Start layout. Protected Windows components (error `0x80073CFA`) are reported and left in place.
 
 ### Windows Capabilities Removed
 
@@ -163,7 +197,8 @@ Other reliability improvements: `--include-unknown` on upgrades (handles apps wh
 
 ### Prerequisites
 
-- 💻 Windows 10/11 (Most Editions)
+- 💻 Windows 10/11 (Most Editions); older systems run in legacy mode (see below)
+- 🐚 Windows PowerShell 5.1 (in-box on Windows 10/11; Windows 7 SP1 and 8.1 need WMF 5.1)
 - 🌐 Internet Connection (for WinGet packages — Winget 1.4+ auto-installs if missing or outdated)
 - 👤 Administrator Access
 - 💾 USB Drive or Network Share (Optional)
@@ -320,6 +355,19 @@ Find winget IDs with: `winget search <AppName>`
 - Family PC maintenance
 - Small office standardization
 
+## 🧭 Compatibility
+
+| System | Support | What runs |
+|--------|---------|-----------|
+| Windows 11 (all versions) | ✅ Full | Everything |
+| Windows 10 1809 (build 17763) and later | ✅ Full | Everything |
+| Windows 10 1507 - 1803 | ⚠️ Legacy mode | Store app removal (current user only on 1607 and earlier, which lack `Remove-AppxPackage -AllUsers`), McAfee removal, reinstall prevention, configuration. No app install/update: winget requires 1809+ |
+| Windows 8.1 | ⚠️ Legacy mode | Store app removal (current user + deprovisioning), McAfee removal, configuration |
+| Windows 7 SP1 (with WMF 5.1) | ⚠️ Legacy mode | McAfee removal, OneDrive OEM removal, configuration |
+| PowerShell 3.0 / 4.0 | ❌ | Install WMF 5.1 |
+
+Cmdlet parameters that only exist on newer builds (`Remove-AppxPackage -AllUsers`, `-PackageTypeFilter`, `Get-WindowsCapability`) are detected at run time, so a missing one is skipped instead of producing errors.
+
 ## 🔍 Troubleshooting
 
 ### Common Issues
@@ -339,8 +387,13 @@ Find winget IDs with: `winget search <AppName>`
 **Bloatware returns after reboot**
 
 - Run script as Administrator
-- Ensure all user profiles are processed
+- v5.5 deprovisions apps and updates every existing profile and the Default profile; check the HTML report's "Block sponsored app reinstalls" rows for a profile that could not be updated
+- Promotional Start pins on Windows 11 Home/Pro are not apps and come back for new users (see "What can't be removed this way" above)
 - Check Group Policy restrictions
+
+**Log says "Legacy mode" or "Continuing without winget"**
+
+- winget needs Windows 10 1809 (build 17763) or later. On older builds, and when App Installer can't be installed, bloatware removal and configuration still run and app install/update is skipped (exit code `2`)
 
 **App install fails with "Package ID not found in winget source"**
 

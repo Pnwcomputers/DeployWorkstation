@@ -25,7 +25,8 @@ BeforeAll {
         '$script:Version', '$script:Strings', '$script:Summary', '$script:ManagedApps',
         '$script:WingetMinVersion', '$script:WingetModern',
         '$script:WingetOkCodes', '$script:WingetRebootOkCodes', '$script:WingetTransientCodes',
-        '$script:WingetNotFoundCode', '$script:WingetInstallInProgressCode', '$script:ResolvedIds'
+        '$script:WingetNotFoundCode', '$script:WingetInstallInProgressCode', '$script:ResolvedIds',
+        '$script:AppxRemovalPatterns'
     )
     $assignments = $script:Ast.FindAll({
         param($n)
@@ -39,7 +40,7 @@ BeforeAll {
         'Get-WingetVersionString', 'Test-WingetVersionOk', 'Get-WingetCompatArgs',
         'Get-WingetIdStatus', 'Test-WingetIdExists', 'Resolve-WingetPackageId',
         'Invoke-WingetWithRetry', 'Write-WingetDiagnostics', 'Get-UninstallCommand',
-        'Remove-WingetApps', 'Export-HtmlReport'
+        'Remove-WingetApps', 'Get-WingetListIds', 'Test-AppxErrorCode', 'Export-HtmlReport'
     )
     $functions = $script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) |
                  Where-Object { $_.Name -in $functionNames }
@@ -156,6 +157,20 @@ Describe 'Script integrity' {
         $tokens | Where-Object {
             $_.Kind -in 'StringLiteral', 'StringExpandable', 'HereStringLiteral', 'HereStringExpandable' -and $_.Text -match '[^\x00-\x7F]'
         } | ForEach-Object { "L$($_.Extent.StartLineNumber): $($_.Text)" } | Should -BeNullOrEmpty
+    }
+
+    It 'is plain ASCII throughout (PS 5.1 reads BOM-less files as ANSI)' {
+        $bytes = [System.IO.File]::ReadAllBytes($script:ScriptPath)
+        @($bytes | Where-Object { $_ -gt 127 }).Count | Should -Be 0
+    }
+
+    It 'does not abort the whole run when winget is missing' {
+        Get-Content $script:ScriptPath -Raw | Should -Not -Match "throw 'Winget not available'"
+    }
+
+    It 'does not let a Group Policy execution policy raise an error' {
+        $line = Select-String -Path $script:ScriptPath -Pattern 'Set-ExecutionPolicy -Scope' | Select-Object -First 1
+        $line.Line | Should -Match '^\s*try\s*\{.*-ErrorAction Stop.*catch'
     }
 
     It 'has the same localization keys in en-US and es-ES' {
@@ -393,6 +408,89 @@ Describe 'Remove-WingetApps' {
         Remove-WingetApps -AppPatterns @('Clipchamp')
         $global:DWT_Results[0].Status | Should -Be 'WARN'
         $script:Summary.RebootNeeded  | Should -Be $true
+    }
+}
+
+Describe 'Get-WingetListIds' {
+    It 'reads IDs from a table whose names contain spaces' {
+        $out = @(
+            'Name                         Id                          Version   Source',
+            '---------------------------------------------------------------------------',
+            'Xbox                         9MV0B5HZVK9Z                1.0       msstore',
+            'Xbox Game Bar Plugin         Microsoft.XboxGameOverlay   1.54.4001',
+            'Xbox Identity Provider       Microsoft.XboxIdentityProv  12.95.3001'
+        )
+        Get-WingetListIds -Lines $out | Should -Be @('9MV0B5HZVK9Z', 'Microsoft.XboxGameOverlay', 'Microsoft.XboxIdentityProv')
+    }
+
+    It 'ignores the progress spinner and works without a separator line' {
+        $out = @("   - `r   \ `rName      Id                   Version", 'Clipchamp Clipchamp.Clipchamp  1.0')
+        Get-WingetListIds -Lines $out | Should -Be @('Clipchamp.Clipchamp')
+    }
+
+    It 'accepts a localized upper-case ID header' {
+        $out = @('Name    ID            Version', '-------------------------', 'Teams   MSTeams_8wek  1.0')
+        Get-WingetListIds -Lines $out | Should -Be @('MSTeams_8wek')
+    }
+
+    It 'returns nothing for output without a table' {
+        @(Get-WingetListIds -Lines @('No installed package found matching input criteria.')).Count | Should -Be 0
+    }
+}
+
+Describe 'Remove-WingetApps with several matches' {
+    BeforeEach { Reset-Fakes }
+
+    It 'removes each matching package by exact ID when winget reports MULTIPLE_APPLICATIONS_FOUND' {
+        Reset-Fakes -Handler {
+            param($line)
+            if ($line -like 'list*') {
+                return @{ Code = 0; Out = @(
+                    'Name                    Id                         Version',
+                    '-----------------------------------------------------------',
+                    'Microsoft Teams         MSTeams_8wekyb3d8bbwe      25.1',
+                    'Teams Machine-Wide      Microsoft.Teams.Classic    1.7') }
+            }
+            if ($line -like 'uninstall --name*') { return @{ Code = -1978335211 } }   # 0x8A150015
+            @{ Code = 0 }
+        }
+        Remove-WingetApps -AppPatterns @('Teams')
+        # --disable-interactivity must arrive as ONE argument (5.4 splatted a bare string,
+        # which passes it one character per argument and makes every uninstall fail)
+        $global:DWT_WingetCalls | Should -Contain 'uninstall --name Teams --silent --force --accept-source-agreements --disable-interactivity'
+        $global:DWT_WingetCalls | Should -Contain 'uninstall --id MSTeams_8wekyb3d8bbwe --exact --silent --force --accept-source-agreements --disable-interactivity'
+        $global:DWT_WingetCalls | Should -Contain 'uninstall --id Microsoft.Teams.Classic --exact --silent --force --accept-source-agreements --disable-interactivity'
+        @($global:DWT_Results | Where-Object { $_.Status -eq 'OK' }).Count | Should -Be 2
+    }
+}
+
+Describe 'Appx removal list' {
+    It 'includes <Pattern>' -ForEach @(
+        @{ Pattern = '*LinkedIn*' }, @{ Pattern = '*Facebook*' }, @{ Pattern = '*Instagram*' },
+        @{ Pattern = '*TikTok*' },   @{ Pattern = '*king.com.*' }, @{ Pattern = '*MSTeams*' },
+        @{ Pattern = '*MicrosoftTeams*' }
+    ) {
+        $script:AppxRemovalPatterns | Should -Contain $Pattern
+    }
+
+    It 'never matches core Windows app <Name>' -ForEach @(
+        @{ Name = 'Microsoft.WindowsStore' }, @{ Name = 'Microsoft.WindowsCalculator' },
+        @{ Name = 'Microsoft.Windows.Photos' }, @{ Name = 'Microsoft.WindowsCamera' },
+        @{ Name = 'Microsoft.WindowsNotepad' }, @{ Name = 'Microsoft.WindowsTerminal' },
+        @{ Name = 'Microsoft.DesktopAppInstaller' }, @{ Name = 'Microsoft.ZuneMusic' },
+        @{ Name = 'Microsoft.Paint' }, @{ Name = 'Microsoft.ScreenSketch' },
+        @{ Name = 'Microsoft.SecHealthUI' }, @{ Name = 'Microsoft.StorePurchaseApp' }
+    ) {
+        @($script:AppxRemovalPatterns | Where-Object { $Name -like $_ }) | Should -BeNullOrEmpty
+    }
+
+    It 'recognises Appx error codes from the message or the HResult' {
+        $byText = [System.Management.Automation.ErrorRecord]::new([Exception]::new('Deployment failed with HRESULT: 0x80073CFA'), 'x', 'NotSpecified', $null)
+        Test-AppxErrorCode $byText '0x80073CFA' | Should -Be $true
+        $ex = [Exception]::new('Removal failed'); $ex.HResult = -2147009286
+        $byHr = [System.Management.Automation.ErrorRecord]::new($ex, 'x', 'NotSpecified', $null)
+        Test-AppxErrorCode $byHr '0x80073CFA' | Should -Be $true
+        Test-AppxErrorCode $byHr '0x80073CF1' | Should -Be $false
     }
 }
 
