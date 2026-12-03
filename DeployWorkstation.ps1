@@ -1,5 +1,5 @@
-# DeployWorkstation.ps1 – Optimized Win10/11 Setup & Clean-up
-# Version: 5.4 – PNWC Edition 11.17.2026
+# DeployWorkstation.ps1 - Optimized Win10/11 Setup & Clean-up
+# Version: 5.5 - PNWC Edition 11.28.2026
 # New in 5.0:  Write-Progress console bars, embedded en-US / es-ES localization
 # New in 5.1:  Winget auto-bootstrap, install retry logic, WU guard, OEM OneDrive, edition awareness
 # New in 5.11: App update mode (-UpdateApps), startup banner
@@ -12,11 +12,20 @@
 #              were misclassified as network errors and retried); reboot-required
 #              installs now count as success + end-of-run restart notice;
 #              --exact and --disable-interactivity on all winget install/upgrade calls
-# New in 5.4:  Reliability pass — outdated winget is actually upgraded (or used in
+# New in 5.4:  Reliability pass - outdated winget is actually upgraded (or used in
 #              compatibility mode), offline runs no longer misreport "ID not found",
 #              "install in progress" / download failures are retried, McAfee MSI
 #              uninstalls no longer hang, removal counters only count real removals,
 #              exit code 2 on warnings, -NoPause switch, log fallback to ProgramData
+# New in 5.5:  Removal + compatibility pass - Store apps are deprovisioned first and
+#              then removed for every user (bundles included); sponsored apps such as
+#              LinkedIn, Facebook, Instagram, TikTok, Spotify and Candy Crush are
+#              removed; Teams package names fixed (MSTeams / MicrosoftTeams);
+#              sponsored-app reinstalls blocked for current, existing and new users;
+#              winget "multiple packages found" handled per package ID; winget is no
+#              longer required for removal and configuration (legacy mode on Windows 10
+#              before 1809, 8.1 and 7 SP1); Set-ExecutionPolicy no longer errors under
+#              Group Policy; edition detection no longer relies on the localized OS name
 
 #Requires -Version 5.1
 #Requires -RunAsAdministrator
@@ -36,13 +45,15 @@ param(
 # Configuration & Setup
 # ================================
 
-$script:Version        = '5.4'
+$script:Version        = '5.5'
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'Continue'          # Must be Continue for Write-Progress to render
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+# Group Policy execution policies override the Process scope and make this throw a red
+# error; the launchers already pass -ExecutionPolicy Bypass, so the failure is harmless
+try { Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force -ErrorAction Stop } catch { }
 $script:StartTime      = Get-Date
 
-# $PSScriptRoot is read-only in PS5.1 — use a separate variable for fallback safety
+# $PSScriptRoot is read-only in PS5.1 - use a separate variable for fallback safety
 $scriptRoot = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 
 if (-not $LogPath)    { $LogPath    = Join-Path $scriptRoot 'DeployWorkstation.log'  }
@@ -66,7 +77,7 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
 }
 
 # --------------------------------
-# Log location — fall back to ProgramData when the script folder is read-only
+# Log location - fall back to ProgramData when the script folder is read-only
 # (e.g. a write-protected USB stick or a read-only network share)
 # --------------------------------
 try {
@@ -83,8 +94,8 @@ catch {
     $LogPath = Join-Path $fallbackDir (Split-Path $LogPath -Leaf)
 }
 
-# ── Startup Banner ───────────────────────────────────────────────────────────
-# Pure-ASCII art — no UTF-8 box-drawing chars. Safe on PS 5.1 regardless of
+# -- Startup Banner -----------------------------------------------------------
+# Pure-ASCII art - no UTF-8 box-drawing chars. Safe on PS 5.1 regardless of
 # console codepage (some hosts decode as cp1252, producing mojibake with box-drawing).
 try { $host.UI.RawUI.WindowTitle = "DeployWorkstation v$($script:Version)" } catch {}
 Clear-Host
@@ -120,7 +131,7 @@ $script:Strings = @{
 
     'en-US' = @{
         # Startup
-        Started           = 'DeployWorkstation v5.4 Started'
+        Started           = 'DeployWorkstation v5.5 Started'
         WingetRequired    = "Winget is required. Install 'App Installer' from the Microsoft Store."
         WingetFound       = 'Winget found'
         WingetMissing     = 'Winget not found on PATH.'
@@ -226,11 +237,27 @@ $script:Strings = @{
         OneDriveOemDone   = 'OEM OneDrive uninstall completed'
         OneDriveOemNone   = 'No OEM OneDrive setup binary found'
 
+        # Removal / compatibility (5.5)
+        LegacyMode        = 'Legacy mode: winget needs Windows 10 1809 (build 17763) or later. App install/update is skipped; removal and configuration still run.'
+        WingetUnavailable = 'Continuing without winget: app install/update is skipped; removal and configuration still run.'
+        WingetSkipped     = 'Skipped - winget not available on this system'
+        NotSupportedOs    = 'Not supported on this Windows version'
+        MultipleMatches   = 'Several packages match, removing each one by ID'
+        AppxCurrentUser   = 'Removed for the current user only (this Windows version cannot remove for all users)'
+        AppxNotPresent    = 'Not installed'
+        PreventTitle      = 'Block sponsored app reinstalls'
+        ProgPrevent       = 'Blocking Sponsored App Reinstalls'
+        PreventHiveOK     = 'Sponsored app installs and suggestions turned off'
+        PreventHiveFail   = 'Could not update user profile'
+        PreventDefault    = 'Default profile (new users)'
+        PolicyEntOnly     = 'Policy written, but Windows only honours it on Enterprise and Education'
+        OneDriveNewUsers  = 'OneDrive auto-setup removed for new users'
+
         # HTML report additions
         HtmlEdition       = 'Edition'
         HtmlBuild         = 'Build'
 
-        # Progress — winget init & report steps
+        # Progress - winget init & report steps
         ProgWingetCheck   = 'Checking Winget'
         ProgSourcesList   = 'Listing sources'
         ProgSourcesUpdate = 'Updating sources'
@@ -285,7 +312,7 @@ $script:Strings = @{
 
     'es-ES' = @{
         # Startup
-        Started           = 'DeployWorkstation v5.4 Iniciado'
+        Started           = 'DeployWorkstation v5.5 Iniciado'
         WingetRequired    = "Se requiere Winget. Instale 'App Installer' desde Microsoft Store."
         WingetFound       = 'Winget encontrado'
         WingetMissing     = 'Winget no encontrado en el PATH.'
@@ -391,11 +418,27 @@ $script:Strings = @{
         OneDriveOemDone   = 'Desinstalacion de OneDrive OEM completada'
         OneDriveOemNone   = 'No se encontro binario de configuracion de OneDrive OEM'
 
+        # Eliminacion / compatibilidad (5.5)
+        LegacyMode        = 'Modo heredado: winget requiere Windows 10 1809 (compilacion 17763) o posterior. Se omite la instalacion/actualizacion de aplicaciones; la eliminacion y la configuracion continuan.'
+        WingetUnavailable = 'Continuando sin winget: se omite la instalacion/actualizacion de aplicaciones; la eliminacion y la configuracion continuan.'
+        WingetSkipped     = 'Omitido - winget no disponible en este sistema'
+        NotSupportedOs    = 'No compatible con esta version de Windows'
+        MultipleMatches   = 'Varios paquetes coinciden, eliminando cada uno por ID'
+        AppxCurrentUser   = 'Eliminado solo para el usuario actual (esta version de Windows no permite eliminar para todos)'
+        AppxNotPresent    = 'No instalado'
+        PreventTitle      = 'Bloquear reinstalacion de aplicaciones patrocinadas'
+        ProgPrevent       = 'Bloqueando Aplicaciones Patrocinadas'
+        PreventHiveOK     = 'Instalaciones y sugerencias de aplicaciones patrocinadas desactivadas'
+        PreventHiveFail   = 'No se pudo actualizar el perfil de usuario'
+        PreventDefault    = 'Perfil predeterminado (usuarios nuevos)'
+        PolicyEntOnly     = 'Directiva escrita, pero Windows solo la aplica en Enterprise y Education'
+        OneDriveNewUsers  = 'Configuracion automatica de OneDrive eliminada para usuarios nuevos'
+
         # HTML report additions
         HtmlEdition       = 'Edicion'
         HtmlBuild         = 'Version de Compilacion'
 
-        # Progress — winget init & report steps
+        # Progress - winget init & report steps
         ProgWingetCheck   = 'Verificando Winget'
         ProgSourcesList   = 'Listando fuentes'
         ProgSourcesUpdate = 'Actualizando fuentes'
@@ -449,7 +492,7 @@ $script:Strings = @{
     }
 }
 
-# Resolve active language — exact match first, then primary tag, then en-US fallback
+# Resolve active language - exact match first, then primary tag, then en-US fallback
 $culture      = (Get-Culture).Name          # e.g. 'es-ES', 'en-US'
 $primaryTag   = $culture.Split('-')[0]      # e.g. 'es', 'en'
 $resolvedLang = if ($script:Strings.ContainsKey($culture)) {
@@ -462,14 +505,14 @@ $resolvedLang = if ($script:Strings.ContainsKey($culture)) {
                 }
 $script:Lang  = $script:Strings[$resolvedLang]
 
-# T() — short translate helper used throughout the script
+# T() - short translate helper used throughout the script
 function T {
     param([string]$Key)
     if ($script:Lang.ContainsKey($Key)) { return $script:Lang[$Key] }
     return $Key   # fall back to the key name itself if missing
 }
 
-# ConvertTo-HtmlSafe — encodes special chars so exception messages / paths
+# ConvertTo-HtmlSafe - encodes special chars so exception messages / paths
 # don't break the HTML report structure
 function ConvertTo-HtmlSafe {
     param([string]$Text)
@@ -509,8 +552,8 @@ function Write-Log {
 # Progress Bar Helpers
 # ================================
 # Two-tier layout:
-#   ID 0 — overall deployment (phases, shown as % complete)
-#   ID 1 — current phase items (child bar, shown as current item name)
+#   ID 0 - overall deployment (phases, shown as % complete)
+#   ID 1 - current phase items (child bar, shown as current item name)
 
 function Set-OverallProgress {
     param(
@@ -558,7 +601,7 @@ $script:Results = [System.Collections.Generic.List[hashtable]]::new()
 # Update mode replaces the install phase, so summaries show update counters instead
 $script:UpdateMode = [bool]($UpdateApps -and -not $SkipAppInstall)
 
-# Applications managed by DeployWorkstation — used by both Install-StandardApps and Update-InstalledApps
+# Applications managed by DeployWorkstation - used by both Install-StandardApps and Update-InstalledApps
 #   Id        : primary winget package ID (verified against the winget source at run time)
 #   Name      : display name (also used as the winget search term if all IDs fail to resolve)
 #   Fallbacks : optional list of alternate IDs tried in order when the primary ID
@@ -608,14 +651,32 @@ function Add-Result {
     })
 }
 
-# Cache OS info once — used for edition-aware behavior throughout the script
+# Cache OS info once - used for edition-aware behavior throughout the script
 $script:OsInfo  = Get-CimInstance Win32_OperatingSystem
 $script:OsBuild = [int]$script:OsInfo.BuildNumber
-$script:IsHome  = $script:OsInfo.Caption -match '\bHome\b'
+
+# EditionID is not localized (the Caption is: 'Famille', 'Hogar', 'Startseite'...), so prefer it.
+# Home editions report Core / CoreN / CoreSingleLanguage (Windows 7: HomeBasic / HomePremium).
+$script:EditionId = ''
+try {
+    $script:EditionId = [string](Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name EditionID -ErrorAction Stop).EditionID
+} catch { }
+$script:IsHome = if ($script:EditionId) { $script:EditionId -like 'Core*' -or $script:EditionId -like 'Home*' }
+                 else                   { $script:OsInfo.Caption -match '\bHome\b' }
+# Editions that honour the consumer-experience policies (Policy CSP Experience: Enterprise,
+# Education and IoT Enterprise - not Pro, Pro Education or Home)
+$script:IsEnterpriseClass = $script:EditionId -match '^(Enterprise|Education|IoTEnterprise)'
+
+# winget is only supported on Windows 10 1809 (build 17763) and later. Older systems run in
+# legacy mode: bloatware removal and configuration still run, app install/update is skipped.
+$script:WingetMinBuild  = 17763
+$script:LegacyOs        = $script:OsBuild -lt $script:WingetMinBuild
+$script:WingetAvailable = $false
 
 Write-Log "===== $(T 'Started') =====" -Level 'SECTION'
 Write-Log "PowerShell  : $($PSVersionTable.PSVersion)"
 Write-Log "OS          : $($script:OsInfo.Caption) (Build $script:OsBuild)"
+Write-Log "Edition     : $(if ($script:EditionId) { $script:EditionId } else { 'unknown' })"
 Write-Log "Hostname    : $env:COMPUTERNAME"
 Write-Log "Language    : $resolvedLang"
 Write-Log "Log file    : $LogPath"
@@ -629,18 +690,20 @@ function Set-RegistryValue {
     param(
         [string]$Path,
         [string]$Name,
-        [int]   $Value
+        [int]   $Value,
+        [string]$Section
     )
+    if (-not $Section) { $Section = T 'PhaseConfig' }
     try {
         if (-not (Test-Path $Path)) { New-Item -Path $Path -Force | Out-Null }
         Set-ItemProperty -Path $Path -Name $Name -Value $Value -Type DWord -Force -ErrorAction Stop
         Write-Log "$(T 'RegistryOK'): $Path\$Name = $Value" -Level 'SUCCESS'
-        Add-Result -Section (T 'PhaseConfig') -Item $Name -Status 'OK' -Detail "$Path = $Value"
+        Add-Result -Section $Section -Item $Name -Status 'OK' -Detail "$Path = $Value"
         $script:Summary.HardeningApplied++
     }
     catch {
         Write-Log "$(T 'RegistryFail'): $Path\$Name - $($_.Exception.Message)" -Level 'WARN'
-        Add-Result -Section (T 'PhaseConfig') -Item $Name -Status 'WARN' -Detail $_.Exception.Message
+        Add-Result -Section $Section -Item $Name -Status 'WARN' -Detail $_.Exception.Message
         $script:Summary.HardeningFailed++
     }
 }
@@ -653,7 +716,7 @@ function Set-RegistryValue {
 # (--disable-interactivity and --include-unknown arrived in winget 1.4)
 $script:WingetMinVersion = [Version]'1.4.0'
 
-# $false only when bootstrap could not bring winget up to $WingetMinVersion —
+# $false only when bootstrap could not bring winget up to $WingetMinVersion -
 # the newer flags are then left off so an old winget still works
 $script:WingetModern = $true
 
@@ -665,7 +728,32 @@ function Get-WingetVersionString {
 function Test-WingetVersionOk {
     param([string]$VersionString)
     try   { return ([Version]$VersionString -ge $script:WingetMinVersion) }
-    catch { return $true }   # unparsable version string — assume current
+    catch { return $true }   # unparsable version string - assume current
+}
+
+function Add-WingetFromPackage {
+    # The `winget` command is a per-user alias. When the script runs under a different admin
+    # account than the one that first signed in (or before App Installer has registered for
+    # this user) the alias is missing although App Installer is installed. In that case run
+    # winget.exe straight from the App Installer package folder.
+    if (Get-Command winget -ErrorAction SilentlyContinue) { return $true }
+    if (-not (Get-Command Get-AppxPackage -ErrorAction SilentlyContinue)) { return $false }
+    try {
+        $pkg = Get-AppxPackage -AllUsers -Name 'Microsoft.DesktopAppInstaller' -ErrorAction Stop |
+               Where-Object { $_.InstallLocation -and (Test-Path (Join-Path $_.InstallLocation 'winget.exe')) } |
+               Sort-Object { [Version]$_.Version } -Descending |
+               Select-Object -First 1
+        if ($pkg) {
+            $exe = Join-Path $pkg.InstallLocation 'winget.exe'
+            Set-Alias -Name winget -Value $exe -Scope Script
+            Write-Log "$(T 'WingetFound'): $exe"
+            return $true
+        }
+    }
+    catch {
+        Write-Log "App Installer package lookup failed: $($_.Exception.Message)" -Level 'WARN'
+    }
+    return $false
 }
 
 function Test-WingetReady {
@@ -675,6 +763,7 @@ function Test-WingetReady {
         (Test-Path $aliasDir) -and ($env:Path -notlike "*$aliasDir*")) {
         $env:Path = "$env:Path;$aliasDir"
     }
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { $null = Add-WingetFromPackage }
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return $false }
 
     $ver = Get-WingetVersionString
@@ -695,7 +784,8 @@ function Get-WingetCompatArgs {
 function Install-WingetIfNeeded {
     Set-PhaseProgress -Activity (T 'ProgWingetCheck') -Status (T 'Checking') -Current 1 -Total 4
 
-    # --- Check existing winget ---
+    # --- Check existing winget (per-user alias, else the App Installer package folder) ---
+    $null = Add-WingetFromPackage
     if (Get-Command winget -ErrorAction SilentlyContinue) {
         $rawVer = Get-WingetVersionString
         if (Test-WingetVersionOk -VersionString $rawVer) {
@@ -808,7 +898,7 @@ function Initialize-WingetSources {
         $sources = winget source list 2>$null
 
         if ($sources -match 'msstore') {
-            # msstore present — extend to 3 steps
+            # msstore present - extend to 3 steps
             Set-PhaseProgress -Activity (T 'ProgSources') -Status (T 'RemovingMsstore') -Current 2 -Total 3
             Write-Log (T 'RemovingMsstore')
             winget source remove --name msstore 2>$null | Out-Null
@@ -832,27 +922,27 @@ function Initialize-WingetSources {
 # Winget Exit Codes & Package ID Resolution
 # ================================
 
-# Codes that mean "package is effectively present" — count as success
+# Codes that mean "package is effectively present" - count as success
 $script:WingetOkCodes = @(
     -1978335189,  # 0x8A15002B UPDATE_NOT_APPLICABLE (already installed / no applicable upgrade)
     -1978334963,  # 0x8A15010D INSTALL_ALREADY_INSTALLED (another version already installed)
     -1978334962   # 0x8A15010E INSTALL_DOWNGRADE (a HIGHER version is already installed)
 )
 
-# Success, but Windows needs a restart to finish — count as success + flag reboot
+# Success, but Windows needs a restart to finish - count as success + flag reboot
 $script:WingetRebootOkCodes = @(
     -1978334967,  # 0x8A150109 INSTALL_REBOOT_REQUIRED_TO_FINISH
     -1978334965   # 0x8A15010B INSTALL_REBOOT_INITIATED
 )
 
-# Genuinely transient — worth retrying after a delay
-# (NOTE: 0x8A150109/0x8A15010A are REBOOT codes, not network codes — pre-5.3
+# Genuinely transient - worth retrying after a delay
+# (NOTE: 0x8A150109/0x8A15010A are REBOOT codes, not network codes - pre-5.3
 #  versions retried them as "network errors", masking the real condition)
 $script:WingetTransientCodes = @(
     -1978334969,  # 0x8A150107 INSTALL_NO_NETWORK
-    -1978334974,  # 0x8A150102 INSTALL_IN_PROGRESS (another installer is running — common right after OOBE)
+    -1978334974,  # 0x8A150102 INSTALL_IN_PROGRESS (another installer is running - common right after OOBE)
     -1978335224,  # 0x8A150008 DOWNLOAD_FAILED
-    -1978335215,  # 0x8A150011 INSTALLER_HASH_MISMATCH (often a stale manifest/CDN race — refresh + retry once)
+    -1978335215,  # 0x8A150011 INSTALLER_HASH_MISMATCH (often a stale manifest/CDN race - refresh + retry once)
     -2147012894,  # 0x80072EE2 WinHTTP timeout
     -2147012887,  # 0x80072EE9 connection reset by peer
     -2147012873,  # 0x80072EF7 DNS name not resolved
@@ -860,10 +950,10 @@ $script:WingetTransientCodes = @(
     -2147012889   # 0x80072EE7 InternetOpenUrl failed / WinHTTP unknown error
 )
 
-# Package ID missing from source — triggers ID re-resolution, never a retry
+# Package ID missing from source - triggers ID re-resolution, never a retry
 $script:WingetNotFoundCode = -1978335212   # 0x8A150014 NO_APPLICATIONS_FOUND
 
-# Another install holds the Windows Installer lock — wait longer than a network blip before retrying
+# Another install holds the Windows Installer lock - wait longer than a network blip before retrying
 $script:WingetInstallInProgressCode = -1978334974   # 0x8A150102
 
 function Format-WingetExitCode {
@@ -958,7 +1048,7 @@ function Resolve-WingetPackageId {
     } catch { $candidates = @() }
 
     if ($candidates.Count -eq 1) {
-        # Unambiguous — verify and adopt it
+        # Unambiguous - verify and adopt it
         if (Test-WingetIdExists -Id $candidates[0]) {
             Write-Log "$(T 'IdChanged'): $($App.Id) -> $($candidates[0]) (via winget search)" -Level 'WARN'
             $script:ResolvedIds[$App.Id] = $candidates[0]
@@ -968,7 +1058,7 @@ function Resolve-WingetPackageId {
         Write-Log "$(T 'IdCandidates') '$($App.Name)': $($candidates -join ', ')" -Level 'WARN'
     }
 
-    # The primary ID was never confirmed missing — `winget show` itself failed (offline, source
+    # The primary ID was never confirmed missing - `winget show` itself failed (offline, source
     # error). Hand back the primary ID uncached so the install reports the real error and gets
     # the transient-error retries, instead of a misleading "ID not found".
     if ($primaryCode -ne $script:WingetNotFoundCode) {
@@ -1006,7 +1096,7 @@ function Invoke-WingetWithRetry {
 
         if ($attempt -le $MaxRetries -and $exitCode -in $script:WingetTransientCodes) {
             Write-Log "$(T 'InstallRetrying') ($attempt/$MaxRetries): $AppName [exit $exitCode]" -Level 'WARN'
-            # Hash mismatches are often a stale local manifest cache — refresh before retrying
+            # Hash mismatches are often a stale local manifest cache - refresh before retrying
             if ($exitCode -eq -1978335215) { winget source update --name winget 2>$null | Out-Null }
             $delay = if ($exitCode -eq $script:WingetInstallInProgressCode) { $RetryDelaySec * 3 } else { $RetryDelaySec }
             Start-Sleep -Seconds $delay
@@ -1019,7 +1109,7 @@ function Invoke-WingetWithRetry {
 }
 
 function Write-WingetDiagnostics {
-    # Log the last clean lines of winget output — strip progress-bar/spinner noise
+    # Log the last clean lines of winget output - strip progress-bar/spinner noise
     param($Output)
     $diagLines = (@($Output) | Where-Object { "$_".Trim() }) | Select-Object -Last 8
     foreach ($line in $diagLines) {
@@ -1035,135 +1125,260 @@ function Write-WingetDiagnostics {
 # Bloatware Removal
 # ================================
 
+# Store (Appx) packages removed for every user and deprovisioned, so new users don't get them.
+# Wildcards match the package Name (e.g. FACEBOOK.FACEBOOK, 7EE7776C.LinkedInforWindows).
+# On Windows 11 many sponsored "apps" are only Start-menu pins that download on first click;
+# those are not installed packages, so they show as "Not installed" here and are handled by
+# Disable-SponsoredApps (new users) instead. Edit this list to keep an app.
+$script:AppxRemovalPatterns = @(
+    # ---- Microsoft apps (removed since earlier versions) ----
+    '*Microsoft.OutlookForWindows*',
+    '*Clipchamp*',
+    '*MicrosoftFamily*',
+    '*OneDrive*',
+    '*Xbox*',
+    '*Microsoft.GamingApp*',                     # Xbox app on Windows 11
+    '*Skype*',
+    '*MixedReality*',
+    '*RemoteDesktop*',
+    '*QuickAssist*',
+    '*Microsoft.Copilot*',
+    '*MSTeams*',                                 # new Teams (work or school)
+    '*MicrosoftTeams*',                          # Windows 11 built-in Teams chat
+    # ---- Microsoft consumer apps (the set Microsoft preselects in its own
+    #      "Remove default Microsoft Store packages" policy, plus Windows 10 extras) ----
+    '*Microsoft.BingNews*',
+    '*Microsoft.BingWeather*',
+    '*Microsoft.GetHelp*',
+    '*Microsoft.Getstarted*',
+    '*Microsoft.MicrosoftOfficeHub*',
+    '*Microsoft.MicrosoftSolitaireCollection*',
+    '*Microsoft.WindowsFeedbackHub*',
+    '*Microsoft.People*',
+    '*Microsoft.WindowsMaps*',
+    '*Microsoft.Messaging*',
+    '*Microsoft.OneConnect*',
+    '*Microsoft.3DBuilder*',
+    '*Microsoft.Microsoft3DViewer*',
+    '*Microsoft.Print3D*',
+    # ---- Sponsored and third-party apps pushed by Windows or OEMs ----
+    '*LinkedIn*',
+    '*Facebook*',                                # Facebook, Messenger
+    '*Instagram*',
+    '*WhatsApp*',
+    '*Twitter*',
+    '*TikTok*',
+    '*Spotify*',
+    '*Disney*',
+    '*Netflix*',
+    '*Hulu*',
+    '*PrimeVideo*',
+    '*Amazon.com.Amazon*',
+    '*king.com.*',                               # Candy Crush, Bubble Witch and other King games
+    '*CandyCrush*',
+    '*Shazam*',
+    '*Duolingo*',
+    '*PandoraMedia*',
+    '*Flipboard*',
+    '*Viber*',
+    '*AdobePhotoshopExpress*',
+    '*McAfee*',                                  # Store edition of McAfee (the desktop one is handled separately)
+    '*DropboxOEM*'
+)
+
+function Get-WingetListIds {
+    <#
+        Pulls the Id column out of `winget list` output. Column positions come from the
+        header row because names contain spaces. Works with localized headers ("Id"/"ID").
+        Returns unique, non-empty IDs.
+    #>
+    param([object[]]$Lines)
+
+    # winget draws a progress spinner with carriage returns; keep only the text after the last one
+    $clean = @($Lines | ForEach-Object { ("$_" -split "`r")[-1] } | Where-Object { $_.Trim() })
+    if ($clean.Count -eq 0) { return @() }
+
+    $hdrIdx = -1
+    for ($i = 0; $i -lt $clean.Count; $i++) {
+        if ($clean[$i] -match '^\s*-{3,}\s*$') { $hdrIdx = $i - 1; break }
+    }
+    if ($hdrIdx -lt 0) {
+        for ($i = 0; $i -lt $clean.Count; $i++) {
+            if ($clean[$i] -match '(?i)\sId\s') { $hdrIdx = $i; break }
+        }
+    }
+    if ($hdrIdx -lt 0) { return @() }
+
+    $hdr = $clean[$hdrIdx]
+    $m   = [regex]::Match($hdr, '(?i)(?<=\s)Id(?=\s|$)')
+    if (-not $m.Success) { return @() }
+    $idStart = $m.Index
+    $rest    = [regex]::Match($hdr.Substring($idStart + 2), '\S')
+    $idEnd   = if ($rest.Success) { $idStart + 2 + $rest.Index } else { [int]::MaxValue }
+
+    $ids = foreach ($row in @($clean | Select-Object -Skip ($hdrIdx + 1))) {
+        if ($row -match '^\s*-{3,}\s*$' -or $row.Length -le $idStart) { continue }
+        $cell = $row.Substring($idStart, [Math]::Min($idEnd, $row.Length) - $idStart).Trim()
+        $id   = @($cell -split '\s+')[0]
+        # Skip blanks and anything that is not a printable-ASCII token (a misaligned row)
+        if ($id -and $id -notmatch '[^\x21-\x7E]') { $id }
+    }
+    return @($ids | Select-Object -Unique)
+}
+
 function Remove-WingetApps {
     param([string[]]$AppPatterns)
     Write-Log "--- $(T 'ProgBloatware') ---" -Level 'SECTION'
 
-    # Winget exit codes that mean "nothing to uninstall" — treat as SKIPPED, not WARN
-    # (0x8A15010A is "restart required before install", NOT "not found" — handled below)
+    # Winget exit codes that mean "nothing to uninstall" - treat as SKIPPED, not WARN
+    # (0x8A15010A is "restart required before install", NOT "not found" - handled below)
     $notFoundCodes = @(
-        -1978335212,  # 0x8A150014  NO_APPLICATIONS_FOUND — nothing installed matches
-        -1978335189   # 0x8A15002B  UPDATE_NOT_APPLICABLE — package not applicable / already gone
+        -1978335212,  # 0x8A150014  NO_APPLICATIONS_FOUND - nothing installed matches
+        -1978335189   # 0x8A15002B  UPDATE_NOT_APPLICABLE - package not applicable / already gone
     )
-    $compatArgs = Get-WingetCompatArgs -Verb 'uninstall'
+    $multipleCode = -1978335211   # 0x8A150015  MULTIPLE_APPLICATIONS_FOUND - a name matched several packages
+    # @() matters: a lone string splatted with @ is passed one character per argument
+    $compatArgs   = @(Get-WingetCompatArgs -Verb 'uninstall')
+
+    # Read winget output as UTF-8 so truncated names ("...") don't shift the table columns
+    $prevEncoding = $null
+    try { $prevEncoding = [Console]::OutputEncoding; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
     $total   = $AppPatterns.Count
     $current = 0
 
-    foreach ($pattern in $AppPatterns) {
-        $current++
-        Set-PhaseProgress -Activity (T 'ProgBloatware') `
-                          -Status   "$(T 'Checking'): $pattern" `
-                          -Current  $current -Total $total
-
-        Write-Log "$(T 'Checking'): $pattern"
-        try {
-            $listOut  = winget list --name "$pattern" --accept-source-agreements 2>$null
-            $listCode = [int]$LASTEXITCODE
-            $found    = $listOut | Where-Object { $_ -and $_ -notmatch 'Name\s+Id\s+Version' -and "$_".Trim() }
-
-            # winget prints "No installed package found..." (a non-empty line) when nothing
-            # matches, so the exit code is the reliable signal; the text check stays as a backstop
-            if ($listCode -eq $script:WingetNotFoundCode -or -not $found) {
-                Write-Log "$(T 'NotFound'): $pattern"
-                Add-Result -Section (T 'PhaseBloatware') -Item $pattern -Status 'SKIPPED' -Detail (T 'NotInstalled')
-                continue
-            }
-
+    try {
+        foreach ($pattern in $AppPatterns) {
+            $current++
             Set-PhaseProgress -Activity (T 'ProgBloatware') `
-                              -Status   "$(T 'Removing'): $pattern" `
+                              -Status   "$(T 'Checking'): $pattern" `
                               -Current  $current -Total $total
 
-            winget uninstall --name "$pattern" --silent --force --accept-source-agreements @compatArgs 2>&1 | Out-Null
-            $code = [int]$LASTEXITCODE
+            Write-Log "$(T 'Checking'): $pattern"
+            try {
+                $listOut  = winget list --name "$pattern" --accept-source-agreements 2>$null
+                $listCode = [int]$LASTEXITCODE
+                $found    = $listOut | Where-Object { $_ -and $_ -notmatch 'Name\s+Id\s+Version' -and "$_".Trim() }
 
-            if ($code -eq 0) {
-                Write-Log "$(T 'Removed'): $pattern" -Level 'SUCCESS'
-                Add-Result -Section (T 'PhaseBloatware') -Item $pattern -Status 'OK' -Detail (T 'Removed')
-            } elseif ($code -in $script:WingetRebootOkCodes) {
-                Write-Log "$(T 'Removed'): $pattern - $(T 'RebootToFinish')" -Level 'SUCCESS'
-                Add-Result -Section (T 'PhaseBloatware') -Item $pattern -Status 'OK' -Detail (T 'RebootToFinish')
-                $script:Summary.RebootNeeded = $true
-            } elseif ($code -in $notFoundCodes) {
-                Write-Log "$(T 'NotFound'): $pattern"
-                Add-Result -Section (T 'PhaseBloatware') -Item $pattern -Status 'SKIPPED' -Detail (T 'NotInstalled')
-            } else {
-                if ($code -eq -1978334966) { $script:Summary.RebootNeeded = $true }  # 0x8A15010A restart first
-                $reason = Get-WingetFailReason -ExitCode $code
-                Write-Log "$(T 'RemoveExitCode') $code for: $pattern - $reason" -Level 'WARN'
-                Add-Result -Section (T 'PhaseBloatware') -Item $pattern -Status 'WARN' -Detail $reason
+                # winget prints "No installed package found..." (a non-empty line) when nothing
+                # matches, so the exit code is the reliable signal; the text check stays as a backstop
+                if ($listCode -eq $script:WingetNotFoundCode -or -not $found) {
+                    Write-Log "$(T 'NotFound'): $pattern"
+                    Add-Result -Section (T 'PhaseBloatware') -Item $pattern -Status 'SKIPPED' -Detail (T 'NotInstalled')
+                    continue
+                }
+
+                Set-PhaseProgress -Activity (T 'ProgBloatware') `
+                                  -Status   "$(T 'Removing'): $pattern" `
+                                  -Current  $current -Total $total
+
+                winget uninstall --name "$pattern" --silent --force --accept-source-agreements @compatArgs 2>&1 | Out-Null
+                $code = [int]$LASTEXITCODE
+
+                # A name such as "Xbox" or "Teams" often matches several packages, and winget
+                # then refuses to pick one. Remove each match by its exact ID instead.
+                $outcomes = @()
+                if ($code -eq $multipleCode) {
+                    $ids = @(Get-WingetListIds -Lines $listOut)
+                    Write-Log "$(T 'MultipleMatches') ($pattern): $($ids -join ', ')"
+                    foreach ($id in $ids) {
+                        winget uninstall --id "$id" --exact --silent --force --accept-source-agreements @compatArgs 2>&1 | Out-Null
+                        $outcomes += @{ Name = $id; Code = [int]$LASTEXITCODE }
+                    }
+                    if ($ids.Count -eq 0) { $outcomes += @{ Name = $pattern; Code = $code } }
+                } else {
+                    $outcomes += @{ Name = $pattern; Code = $code }
+                }
+
+                foreach ($o in $outcomes) {
+                    $item = if ($o.Name -eq $pattern) { $pattern } else { "$pattern ($($o.Name))" }
+                    if ($o.Code -eq 0) {
+                        Write-Log "$(T 'Removed'): $item" -Level 'SUCCESS'
+                        Add-Result -Section (T 'PhaseBloatware') -Item $item -Status 'OK' -Detail (T 'Removed')
+                    } elseif ($o.Code -in $script:WingetRebootOkCodes) {
+                        Write-Log "$(T 'Removed'): $item - $(T 'RebootToFinish')" -Level 'SUCCESS'
+                        Add-Result -Section (T 'PhaseBloatware') -Item $item -Status 'OK' -Detail (T 'RebootToFinish')
+                        $script:Summary.RebootNeeded = $true
+                    } elseif ($o.Code -in $notFoundCodes) {
+                        Write-Log "$(T 'NotFound'): $item"
+                        Add-Result -Section (T 'PhaseBloatware') -Item $item -Status 'SKIPPED' -Detail (T 'NotInstalled')
+                    } else {
+                        if ($o.Code -eq -1978334966) { $script:Summary.RebootNeeded = $true }  # 0x8A15010A restart first
+                        $reason = Get-WingetFailReason -ExitCode $o.Code
+                        Write-Log "$(T 'RemoveExitCode') $($o.Code) for: $item - $reason" -Level 'WARN'
+                        Add-Result -Section (T 'PhaseBloatware') -Item $item -Status 'WARN' -Detail $reason
+                    }
+                }
+            }
+            catch {
+                Write-Log "$(T 'RemoveError') $pattern`: $($_.Exception.Message)" -Level 'ERROR'
+                Add-Result -Section (T 'PhaseBloatware') -Item $pattern -Status 'FAILED' -Detail $_.Exception.Message
             }
         }
-        catch {
-            Write-Log "$(T 'RemoveError') $pattern`: $($_.Exception.Message)" -Level 'ERROR'
-            Add-Result -Section (T 'PhaseBloatware') -Item $pattern -Status 'FAILED' -Detail $_.Exception.Message
-        }
     }
+    finally {
+        if ($prevEncoding) { try { [Console]::OutputEncoding = $prevEncoding } catch { } }
+        Clear-PhaseProgress
+    }
+}
 
-    Clear-PhaseProgress
+function Test-AppxErrorCode {
+    # Appx errors carry the HRESULT in the message text and/or in Exception.HResult
+    param($ErrorRecord, [string]$Hex)
+    $msg = "$($ErrorRecord.Exception.Message)"
+    $hr  = '0x{0:X8}' -f [int]$ErrorRecord.Exception.HResult
+    return ($msg -match [regex]::Escape($Hex) -or $hr -eq $Hex)
 }
 
 function Remove-AppxPackages {
     Write-Log "--- $(T 'ProgAppx') ---" -Level 'SECTION'
 
-    $packagesToRemove = @(
-        '*Microsoft.OutlookForWindows*',
-        '*Clipchamp*',
-        '*MicrosoftFamily*',
-        '*OneDrive*',
-        '*LinkedIn*',
-        '*Xbox*',
-        '*Skype*',
-        '*MixedReality*',
-        '*RemoteDesktop*',
-        '*QuickAssist*',
-        '*Microsoft.Copilot*',
-        '*Microsoft.Teams*'
-    )
+    # Windows 7 has no Store apps and no Appx module
+    if (-not (Get-Command Get-AppxPackage -ErrorAction SilentlyContinue)) {
+        Write-Log "$(T 'ProgAppx'): $(T 'NotSupportedOs')"
+        Add-Result -Section (T 'ProgAppx') -Item 'Appx' -Status 'SKIPPED' -Detail (T 'NotSupportedOs')
+        return
+    }
 
-    $total   = $packagesToRemove.Count
-    $current = 0
+    # These parameters arrived in different Windows releases - detect them instead of assuming
+    $removeCmd         = Get-Command Remove-AppxPackage
+    $canRemoveAllUsers = $removeCmd.Parameters.ContainsKey('AllUsers')
+    $canRemoveForUser  = $removeCmd.Parameters.ContainsKey('User')
+    $canFilterBundles  = (Get-Command Get-AppxPackage).Parameters.ContainsKey('PackageTypeFilter')
+    $provRemoveCmd     = Get-Command Remove-AppxProvisionedPackage -ErrorAction SilentlyContinue
+    $provAllUsers      = $provRemoveCmd -and $provRemoveCmd.Parameters.ContainsKey('AllUsers')
 
-    # Enumerating provisioned packages takes several seconds — do it once, not per pattern
-    $allProvPkgs = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue)
+    $patterns = $script:AppxRemovalPatterns
+    $total    = $patterns.Count
+    $current  = 0
+    $absent   = [System.Collections.Generic.List[string]]::new()
 
-    foreach ($pattern in $packagesToRemove) {
+    # Enumerating provisioned packages takes several seconds - do it once, not per pattern
+    $allProvPkgs = @()
+    if ($provRemoveCmd -and (Get-Command Get-AppxProvisionedPackage -ErrorAction SilentlyContinue)) {
+        $allProvPkgs = @(Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue)
+    }
+
+    foreach ($pattern in $patterns) {
         $current++
-        $label = $pattern.Replace('*','')
+        $label = $pattern.Replace('*', '')
         Set-PhaseProgress -Activity (T 'ProgAppx') -Status $label -Current $current -Total $total
 
         try {
-            $removed   = 0
-            $failed    = 0
-            $protected = 0
-            $lastError = ''
+            $removed     = 0
+            $failed      = 0
+            $protected   = 0
+            $currentOnly = 0
+            $lastError   = ''
 
-            $pkgs = Get-AppxPackage -AllUsers -Name $pattern -ErrorAction SilentlyContinue
-            foreach ($pkg in $pkgs) {
-                Write-Log "$(T 'AppxRemoving'): $($pkg.Name)"
-                try {
-                    Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction Stop
-                    $script:Summary.AppxRemoved++
-                    $removed++
-                }
-                catch {
-                    # 0x80073CFA = component of Windows that cannot be uninstalled — expected, not a fault
-                    if ($_.Exception.Message -match '0x80073CFA') {
-                        Write-Log "$(T 'AppxProtected'): $($pkg.Name)"
-                        $protected++
-                    } else {
-                        Write-Log "$(T 'RemoveError') $($pkg.Name): $($_.Exception.Message)" -Level 'WARN'
-                        $lastError = $_.Exception.Message
-                        $failed++
-                    }
-                }
-            }
-
-            $provPkgs = $allProvPkgs | Where-Object { $_.DisplayName -like $pattern }
-            foreach ($pkg in $provPkgs) {
+            # 1) Deprovision first, so Windows stops installing the app for each new user.
+            #    -AllUsers (newer DISM) also removes it from existing profiles.
+            foreach ($pkg in @($allProvPkgs | Where-Object { $_.DisplayName -like $pattern })) {
                 Write-Log "$(T 'AppxProvRemoving'): $($pkg.DisplayName)"
+                $provParams = @{ Online = $true; PackageName = $pkg.PackageName; ErrorAction = 'Stop' }
+                if ($provAllUsers) { $provParams.AllUsers = $true }
                 try {
-                    Remove-AppxProvisionedPackage -Online -PackageName $pkg.PackageName -ErrorAction Stop | Out-Null
+                    Remove-AppxProvisionedPackage @provParams | Out-Null
                     $script:Summary.AppxRemoved++
                     $removed++
                 }
@@ -1174,18 +1389,84 @@ function Remove-AppxPackages {
                 }
             }
 
+            # 2) Remove what is installed for any user. Bundled apps must be removed as the
+            #    bundle; removing only their main package fails. Frameworks are left alone.
+            $installed = @()
+            if ($canFilterBundles) {
+                $installed += @(Get-AppxPackage -AllUsers -Name $pattern -PackageTypeFilter Bundle -ErrorAction SilentlyContinue)
+            }
+            $bundleNames = @($installed | ForEach-Object { $_.Name })
+            $installed  += @(Get-AppxPackage -AllUsers -Name $pattern -ErrorAction SilentlyContinue |
+                             Where-Object { $bundleNames -notcontains $_.Name -and -not $_.IsFramework })
+            $installed   = @($installed | Where-Object { $_ } | Sort-Object PackageFullName -Unique)
+
+            foreach ($pkg in $installed) {
+                if ($pkg.NonRemovable) {
+                    Write-Log "$(T 'AppxProtected'): $($pkg.Name)"
+                    $protected++
+                    continue
+                }
+                Write-Log "$(T 'AppxRemoving'): $($pkg.Name)"
+                try {
+                    if ($canRemoveAllUsers) {
+                        Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction Stop
+                    } else {
+                        # Windows 8.1 / early Windows 10 can only remove for the signed-in user
+                        Remove-AppxPackage -Package $pkg.PackageFullName -ErrorAction Stop
+                        $currentOnly++
+                    }
+                    $script:Summary.AppxRemoved++
+                    $removed++
+                }
+                catch {
+                    $err = $_
+                    if (Test-AppxErrorCode $err '0x80073CFA') {
+                        # Component of Windows that cannot be uninstalled - expected, not a fault
+                        Write-Log "$(T 'AppxProtected'): $($pkg.Name)"
+                        $protected++
+                        continue
+                    }
+                    if (Test-AppxErrorCode $err '0x80073CF1') {
+                        # Already gone (removed with its bundle or by deprovisioning)
+                        continue
+                    }
+                    # -AllUsers can fail for a package staged for a profile that never signed in.
+                    # Fall back to removing it user by user.
+                    $userOk = $false
+                    if ($canRemoveAllUsers -and $canRemoveForUser) {
+                        foreach ($u in @($pkg.PackageUserInformation)) {
+                            $sid = "$($u.UserSecurityId.Sid)"
+                            if (-not $sid) { continue }
+                            try {
+                                Remove-AppxPackage -Package $pkg.PackageFullName -User $sid -ErrorAction Stop
+                                $userOk = $true
+                            } catch { }
+                        }
+                    }
+                    if ($userOk) {
+                        $script:Summary.AppxRemoved++
+                        $removed++
+                    } else {
+                        Write-Log "$(T 'RemoveError') $($pkg.Name): $($err.Exception.Message)" -Level 'WARN'
+                        $lastError = $err.Exception.Message
+                        $failed++
+                    }
+                }
+            }
+
             if ($failed -gt 0) {
                 $status = if ($removed -gt 0) { 'OK' } else { 'WARN' }
                 $detail = "$(T 'Removed') $removed, $(T 'InstallFail') $failed - $lastError"
             } elseif ($removed -gt 0) {
                 $status = 'OK'
-                $detail = "$(T 'Removed') $removed"
+                $detail = if ($currentOnly -gt 0) { "$(T 'Removed') $removed - $(T 'AppxCurrentUser')" } else { "$(T 'Removed') $removed" }
             } elseif ($protected -gt 0) {
                 $status = 'SKIPPED'
                 $detail = T 'AppxProtected'
             } else {
-                $status = 'SKIPPED'
-                $detail = T 'NotInstalled'
+                # Collected into one report line - most patterns are absent on any given machine
+                $absent.Add($label)
+                continue
             }
             Add-Result -Section (T 'ProgAppx') -Item $label -Status $status -Detail $detail
         }
@@ -1193,6 +1474,11 @@ function Remove-AppxPackages {
             Write-Log "$(T 'RemoveError') $pattern`: $($_.Exception.Message)" -Level 'WARN'
             Add-Result -Section (T 'ProgAppx') -Item $label -Status 'WARN' -Detail $_.Exception.Message
         }
+    }
+
+    if ($absent.Count -gt 0) {
+        Write-Log "$(T 'AppxNotPresent'): $($absent -join ', ')"
+        Add-Result -Section (T 'ProgAppx') -Item (T 'AppxNotPresent') -Status 'SKIPPED' -Detail ($absent -join ', ')
     }
 
     Clear-PhaseProgress
@@ -1209,9 +1495,18 @@ function Remove-WindowsCapabilities {
         'OpenSSH.Client~~~~0.0.1.0'
     )
 
+    # Windows 8.1 and 7 have no Features on Demand cmdlets
+    if (-not (Get-Command Get-WindowsCapability -ErrorAction SilentlyContinue)) {
+        Write-Log "$(T 'ProgCaps'): $(T 'NotSupportedOs')"
+        foreach ($cap in $capabilitiesToRemove) {
+            Add-Result -Section (T 'ProgCaps') -Item $cap -Status 'SKIPPED' -Detail (T 'NotSupportedOs')
+        }
+        return
+    }
+
     # Get-WindowsCapability requires Windows Update to be accessible.
     # On Home with metered connections, WSUS-redirected builds, or disabled WU it returns
-    # $null silently and produces misleading SKIPPED results — guard against that.
+    # $null silently and produces misleading SKIPPED results - guard against that.
     $wuSvc = Get-Service -Name wuauserv -ErrorAction SilentlyContinue
     $wuAccessible = $wuSvc -and $wuSvc.StartType -ne 'Disabled'
 
@@ -1257,7 +1552,7 @@ function Get-UninstallCommand {
     <#
         Turns a registry UninstallString / QuietUninstallString into a silent command.
         Returns @{ FilePath; Arguments; IsMsi } or $null.
-        MSI entries become `msiexec /X{GUID} /qn /norestart` — the old blanket "/S /quiet"
+        MSI entries become `msiexec /X{GUID} /qn /norestart` - the old blanket "/S /quiet"
         made msiexec show a (hidden) usage dialog and wait forever.
     #>
     param(
@@ -1466,7 +1761,7 @@ function Install-StandardApps {
                 Add-Result -Section (T 'PhaseApps') -Item $app.Name -Status 'OK' -Detail (T 'InstallOK')
                 $script:Summary.AppsInstalled++
             } elseif ($exitCode -in $script:WingetRebootOkCodes) {
-                # Install succeeded but Windows needs a restart to finish — NOT a failure
+                # Install succeeded but Windows needs a restart to finish - NOT a failure
                 Write-Log "$(T 'InstallOK'): $($app.Name) - $(T 'RebootToFinish')" -Level 'SUCCESS'
                 Add-Result -Section (T 'PhaseApps') -Item $app.Name -Status 'OK' -Detail (T 'RebootToFinish')
                 $script:Summary.AppsInstalled++
@@ -1501,7 +1796,7 @@ function Install-StandardApps {
 
 function Update-InstalledApps {
     # 0x8A150014 NO_APPLICATIONS_FOUND from `winget upgrade --id` means the app
-    # isn't installed on this machine — a skip, not an error, in update mode
+    # isn't installed on this machine - a skip, not an error, in update mode
     $notInstalledCode = $script:WingetNotFoundCode
 
     $maxRetries    = 2
@@ -1582,7 +1877,7 @@ function Update-InstalledApps {
 function Set-SystemConfiguration {
     Write-Log "--- $(T 'ProgConfig') ---" -Level 'SECTION'
 
-    # Flag policy-only keys — on Home edition these write successfully but have no effect.
+    # Flag policy-only keys - on Home edition these write successfully but have no effect.
     # We log a WARN rather than SUCCESS so the report reflects reality.
     $configItems = @(
         @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'AllowTelemetry';         Value = 0; PolicyOnly = $true  },
@@ -1613,7 +1908,7 @@ function Remove-OneDriveOem {
     Write-Log "--- $(T 'OneDriveOem') ---" -Level 'SECTION'
 
     $setupPaths = @(
-        # OEM-embedded binaries — these are system-wide and reliable under admin elevation.
+        # OEM-embedded binaries - these are system-wide and reliable under admin elevation.
         # Per-user OneDrive installs ($env:LOCALAPPDATA) are excluded: under RunAs, LOCALAPPDATA
         # resolves to the admin profile, not the interactive user, making the path unreliable.
         "$env:SystemRoot\SysWOW64\OneDriveSetup.exe",
@@ -1623,6 +1918,8 @@ function Remove-OneDriveOem {
     foreach ($path in $setupPaths) {
         if (Test-Path $path) {
             Write-Log "$(T 'OneDriveOemFound'): $path"
+            # A running OneDrive.exe makes the uninstaller leave files and Run entries behind
+            Get-Process -Name 'OneDrive' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             try {
                 Start-Process -FilePath $path -ArgumentList '/uninstall' -Wait -WindowStyle Hidden -ErrorAction Stop
                 Write-Log (T 'OneDriveOemDone') -Level 'SUCCESS'
@@ -1639,6 +1936,152 @@ function Remove-OneDriveOem {
     Write-Log (T 'OneDriveOemNone')
 }
 
+function Invoke-ForEachUserHive {
+    <#
+        Runs $Action once for every user registry hive:
+          - profiles already loaded in HKEY_USERS (signed-in users, including this admin)
+          - profiles that are not signed in (their NTUSER.DAT is loaded temporarily)
+          - the Default profile that every new account is copied from
+        $Action receives the hive root ('Registry::HKEY_USERS\<name>'), a label and
+        $true for the Default profile. Returns one @{ Label; Ok; Error } per hive.
+    #>
+    param([scriptblock]$Action)
+
+    $results  = [System.Collections.Generic.List[hashtable]]::new()
+    $loaded   = @(Get-ChildItem -Path 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue |
+                  Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' } |
+                  ForEach-Object { $_.PSChildName })
+    $profiles = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
+
+    # Hives to visit: @{ Label; Mount (name under HKEY_USERS); File (NTUSER.DAT to load, or $null); IsDefault }
+    $targets = [System.Collections.Generic.List[hashtable]]::new()
+    foreach ($sid in $loaded) { $targets.Add(@{ Label = $sid; Mount = $sid; File = $null; IsDefault = $false }) }
+
+    foreach ($key in @(Get-ChildItem -Path $profiles -ErrorAction SilentlyContinue)) {
+        $sid = $key.PSChildName
+        if ($sid -notmatch '^S-1-5-21-[\d-]+$' -or $loaded -contains $sid) { continue }
+        $dir = [Environment]::ExpandEnvironmentVariables([string](Get-ItemProperty -Path $key.PSPath -ErrorAction SilentlyContinue).ProfileImagePath)
+        $dat = if ($dir) { Join-Path $dir 'NTUSER.DAT' } else { $null }
+        if ($dat -and (Test-Path -LiteralPath $dat)) {
+            $targets.Add(@{ Label = (Split-Path $dir -Leaf); Mount = "DW_$sid"; File = $dat; IsDefault = $false })
+        }
+    }
+
+    $defaultDir = [string](Get-ItemProperty -Path $profiles -ErrorAction SilentlyContinue).Default
+    $defaultDir = if ($defaultDir) { [Environment]::ExpandEnvironmentVariables($defaultDir) } else { Join-Path $env:SystemDrive 'Users\Default' }
+    $defaultDat = Join-Path $defaultDir 'NTUSER.DAT'
+    if (Test-Path -LiteralPath $defaultDat) {
+        $targets.Add(@{ Label = (T 'PreventDefault'); Mount = 'DW_DefaultUser'; File = $defaultDat; IsDefault = $true })
+    }
+
+    foreach ($t in $targets) {
+        $mounted = $false
+        try {
+            if ($t.File) {
+                $out = & reg.exe load "HKU\$($t.Mount)" "$($t.File)" 2>&1
+                if ($LASTEXITCODE -ne 0) { throw "reg load failed: $(($out | Out-String).Trim())" }
+                $mounted = $true
+            }
+            & $Action "Registry::HKEY_USERS\$($t.Mount)" $t.Label $t.IsDefault
+            $results.Add(@{ Label = $t.Label; Ok = $true; Error = '' })
+        }
+        catch {
+            $results.Add(@{ Label = $t.Label; Ok = $false; Error = $_.Exception.Message })
+        }
+        finally {
+            if ($mounted) {
+                # Open registry handles block the unload until they are garbage-collected
+                for ($try = 1; $try -le 3; $try++) {
+                    [GC]::Collect()
+                    [GC]::WaitForPendingFinalizers()
+                    $null = & reg.exe unload "HKU\$($t.Mount)" 2>&1
+                    if ($LASTEXITCODE -eq 0) { break }
+                    Start-Sleep -Seconds 1
+                }
+            }
+        }
+    }
+    return $results
+}
+
+function Disable-SponsoredApps {
+    # Stops Windows silently (re)installing sponsored apps such as Candy Crush, Spotify or
+    # TikTok, and turns off app suggestions in Start, Settings and tips.
+    Write-Log "--- $(T 'PreventTitle') ---" -Level 'SECTION'
+    $section = T 'PhaseBloatware'
+
+    if ($script:OsBuild -lt 10240) {
+        # ContentDeliveryManager and the CloudContent policies are Windows 10+ only
+        Write-Log "$(T 'PreventTitle'): $(T 'NotSupportedOs')"
+        Add-Result -Section $section -Item (T 'PreventTitle') -Status 'SKIPPED' -Detail (T 'NotSupportedOs')
+        return
+    }
+
+    Set-PhaseProgress -Activity (T 'ProgPrevent') -Status 'CloudContent' -Current 1 -Total 2
+
+    # Machine policy (Policy CSP "Experience"). Windows only honours these on Enterprise,
+    # Education and IoT Enterprise; they are written everywhere so an edition upgrade keeps them.
+    $cloud = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent'
+    if (-not $script:IsEnterpriseClass) { Write-Log "$(T 'PolicyEntOnly'): $cloud" }
+    foreach ($name in 'DisableWindowsConsumerFeatures', 'DisableConsumerAccountStateContent', 'DisableCloudOptimizedContent') {
+        Set-RegistryValue -Path $cloud -Name $name -Value 1 -Section $section
+    }
+
+    Set-PhaseProgress -Activity (T 'ProgPrevent') -Status (T 'PreventDefault') -Current 2 -Total 2
+
+    # Per-user settings - these work on every edition, Home and Pro included.
+    # Not documented by Microsoft; these are the values the Settings toggles write.
+    $cdmValues = [ordered]@{
+        'SilentInstalledAppsEnabled'      = 0   # silent installs of "suggested" apps
+        'OemPreInstalledAppsEnabled'      = 0   # OEM-promoted apps
+        'PreInstalledAppsEnabled'         = 0   # Microsoft-promoted apps
+        'PreInstalledAppsEverEnabled'     = 0
+        'SystemPaneSuggestionsEnabled'    = 0   # suggested apps in Start (Windows 10)
+        'SoftLandingEnabled'              = 0   # tips and suggestions notifications
+        'SubscribedContent-338388Enabled' = 0   # "Show suggestions occasionally in Start"
+        'SubscribedContent-338389Enabled' = 0   # "Get tips, tricks and suggestions"
+        'SubscribedContent-310093Enabled' = 0   # Windows welcome experience after updates
+        'SubscribedContent-353694Enabled' = 0   # suggested content in Settings
+        'SubscribedContent-353696Enabled' = 0   # suggested content in Settings
+    }
+
+    $action = {
+        param($root, $label, $isDefault)
+        $cdm = "$root\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"
+        if (-not (Test-Path -LiteralPath $cdm)) { New-Item -Path $cdm -Force -ErrorAction Stop | Out-Null }
+        foreach ($name in $cdmValues.Keys) {
+            New-ItemProperty -LiteralPath $cdm -Name $name -Value $cdmValues[$name] -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+        }
+        # Pending suggestions that Windows has already queued for this profile
+        foreach ($sub in 'Subscriptions', 'SuggestedApps') {
+            if (Test-Path -LiteralPath "$cdm\$sub") { Remove-Item -LiteralPath "$cdm\$sub" -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+        # New profiles run OneDriveSetup at first sign-in, reinstalling OneDrive for every new user
+        if ($isDefault) {
+            $run = "$root\Software\Microsoft\Windows\CurrentVersion\Run"
+            if ((Test-Path -LiteralPath $run) -and (Get-ItemProperty -LiteralPath $run -Name 'OneDriveSetup' -ErrorAction SilentlyContinue)) {
+                Remove-ItemProperty -LiteralPath $run -Name 'OneDriveSetup' -Force -ErrorAction Stop
+                Write-Log (T 'OneDriveNewUsers') -Level 'SUCCESS'
+                Add-Result -Section (T 'PhaseBloatware') -Item 'OneDrive (new users)' -Status 'OK' -Detail (T 'OneDriveNewUsers')
+            }
+        }
+    }
+
+    foreach ($r in @(Invoke-ForEachUserHive -Action $action)) {
+        if ($r.Ok) {
+            Write-Log "$(T 'PreventHiveOK'): $($r.Label)" -Level 'SUCCESS'
+            Add-Result -Section $section -Item "$(T 'PreventTitle'): $($r.Label)" -Status 'OK' -Detail (T 'PreventHiveOK')
+            $script:Summary.HardeningApplied++
+        } else {
+            Write-Log "$(T 'PreventHiveFail') $($r.Label): $($r.Error)" -Level 'WARN'
+            Add-Result -Section $section -Item "$(T 'PreventTitle'): $($r.Label)" -Status 'WARN' -Detail $r.Error
+            $script:Summary.HardeningFailed++
+        }
+    }
+
+    Clear-PhaseProgress
+}
+
 # ================================
 # HTML Report Generator
 # ================================
@@ -1652,13 +2095,15 @@ function Export-HtmlReport {
     $os          = $script:OsInfo
     $cpu         = ConvertTo-HtmlSafe (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
     $osCaption   = ConvertTo-HtmlSafe $os.Caption
-    $editionRaw  = switch -Regex ($os.Caption) {
-                       '\bHome\b'       { 'Home'        }
-                       '\bPro\b'        { 'Pro'         }
-                       '\bEnterprise\b' { 'Enterprise'  }
-                       '\bEducation\b'  { 'Education'   }
-                       '\bServer\b'     { 'Server'      }
-                       default          { 'Unknown'     }
+    $editionRaw  = if ($script:EditionId) { $script:EditionId } else {
+                       switch -Regex ($os.Caption) {
+                           '\bHome\b'       { 'Home';       break }
+                           '\bEducation\b'  { 'Education';  break }
+                           '\bEnterprise\b' { 'Enterprise'; break }
+                           '\bPro\b'        { 'Pro';        break }
+                           '\bServer\b'     { 'Server';     break }
+                           default          { 'Unknown' }
+                       }
                    }
     $osEdition   = ConvertTo-HtmlSafe $editionRaw
     $osBuild     = $script:OsBuild
@@ -1922,37 +2367,57 @@ $script:PhasePct = @{ Init = 5; BloatStart = 5; BloatEnd = 40; AppsStart = 40; A
 
 # Process exit code: 0 = success, 1 = critical error, 2 = completed with warnings
 $script:ExitCode = 0
+$script:AppsSkippedNoWinget = $false
 
 try {
     Set-OverallProgress -Status (T 'ManagingSources') -Percent $script:PhasePct.Init
 
-    if (-not (Install-WingetIfNeeded)) {
-        Write-Log (T 'WingetRequired') -Level 'ERROR'
-        throw 'Winget not available'
+    # winget is needed only for app install/update and the winget uninstall pass.
+    # Without it the run continues: Store app removal, McAfee removal and configuration
+    # do not depend on it (pre-5.5 versions aborted the whole run here).
+    if ($script:LegacyOs) {
+        Write-Log (T 'LegacyMode') -Level 'WARN'
+    } elseif (-not ($SkipAppInstall -and $SkipBloatwareRemoval)) {
+        $wingetResult = @(Install-WingetIfNeeded)
+        $script:WingetAvailable = ($wingetResult.Count -gt 0 -and $wingetResult[-1] -eq $true)
+        if ($script:WingetAvailable) {
+            Initialize-WingetSources
+        } else {
+            Write-Log "$(T 'WingetRequired') $(T 'WingetUnavailable')" -Level 'WARN'
+        }
     }
-
-    Initialize-WingetSources
 
     if (-not $SkipBloatwareRemoval) {
         Set-OverallProgress -Status (T 'PhaseBloatware') -Percent $script:PhasePct.BloatStart
         Write-Log "=== $(T 'PhaseBloatware') ===" -Level 'SECTION'
+        # Name searches for winget (catches the desktop/Win32 editions the Appx pass can't see)
         $bloatwarePatterns = @(
             'Copilot', 'Outlook', 'Quick Assist', 'Remote Desktop',
-            'Mixed Reality Portal', 'Clipchamp', 'Xbox', 'Family',
+            'Mixed Reality Portal', 'Clipchamp', 'Xbox', 'Microsoft Family',
             'Skype', 'LinkedIn', 'OneDrive', 'Teams'
         )
-        Remove-WingetApps -AppPatterns $bloatwarePatterns
+        if ($script:WingetAvailable) {
+            Remove-WingetApps -AppPatterns $bloatwarePatterns
+        } else {
+            Add-Result -Section (T 'PhaseBloatware') -Item 'winget uninstall' -Status 'SKIPPED' -Detail (T 'WingetSkipped')
+        }
         Remove-AppxPackages
         Remove-OneDriveOem
         Remove-WindowsCapabilities
         Remove-McAfeeProducts
+        Disable-SponsoredApps
         Set-OverallProgress -Status "$(T 'PhaseBloatware') - Complete" -Percent $script:PhasePct.BloatEnd
         Write-Log "=== $(T 'PhaseBloatware') COMPLETE ===" -Level 'SUCCESS'
     } else {
         Write-Log (T 'SkipBloatware')
     }
 
-    if (-not $SkipAppInstall) {
+    if (-not $SkipAppInstall -and -not $script:WingetAvailable) {
+        $appPhase = if ($UpdateApps) { T 'PhaseUpdate' } else { T 'PhaseApps' }
+        Write-Log "$appPhase - $(T 'WingetSkipped')" -Level 'WARN'
+        Add-Result -Section $appPhase -Item 'winget' -Status 'WARN' -Detail (T 'WingetSkipped')
+        $script:AppsSkippedNoWinget = $true
+    } elseif (-not $SkipAppInstall) {
         if ($UpdateApps) {
             Set-OverallProgress -Status (T 'PhaseUpdate') -Percent $script:PhasePct.AppsStart
             Write-Log "=== $(T 'PhaseUpdate') ===" -Level 'SECTION'
@@ -1982,7 +2447,8 @@ try {
 
     Write-ConsoleSummary
 
-    $overallStatus = if ($script:Summary.AppsFailed -gt 0 -or $script:Summary.HardeningFailed -gt 0 -or $script:Summary.AppsUpdateFailed -gt 0) {
+    $overallStatus = if ($script:Summary.AppsFailed -gt 0 -or $script:Summary.HardeningFailed -gt 0 -or
+                         $script:Summary.AppsUpdateFailed -gt 0 -or $script:AppsSkippedNoWinget) {
         'WARNING'
     } else {
         'SUCCESS'
@@ -2017,7 +2483,7 @@ catch {
     }
 }
 finally {
-    # Always clear progress bars — runs on success, failure, and Ctrl+C
+    # Always clear progress bars - runs on success, failure, and Ctrl+C
     Write-Progress -Id 1 -Activity ' ' -Completed
     Write-Progress -Id 0 -Activity ' ' -Completed
 }

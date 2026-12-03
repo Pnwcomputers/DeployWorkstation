@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [5.5] - 2026-11-28
+
+### Fixed
+- winget uninstall: `--disable-interactivity` was splatted from an unwrapped string, so PowerShell passed it one character per argument and every bloatware uninstall failed with an argument error on current winget
+- winget uninstall: broad names (`Xbox`, `Teams`, `Microsoft Family`) hit `0x8A150015` (multiple matches) and nothing was removed; each match is now uninstalled by exact ID
+- Store app removal: packages are deprovisioned before removal (so new users don't get them back), bundles are removed as bundles, all users are covered with a per-user fallback, and `NonRemovable` packages are reported as protected instead of failing
+- Teams AppX patterns matched neither package; now `*MSTeams*` and `*MicrosoftTeams*`
+- A missing winget aborted the whole run; removal and configuration now always run and only app install/update is skipped (exit code `2`)
+- winget is found in the App Installer package folder when the per-user `winget` alias is missing (script run from a different admin account)
+- `Set-ExecutionPolicy` printed a red error when execution policy is set by Group Policy
+- Home edition was detected from the localized OS caption; the registry `EditionID` is used now
+- OneDrive is stopped before its uninstaller runs
+- Script is plain ASCII so Windows PowerShell 5.1 can't misread characters in the BOM-less file
+
+### Added
+- Sponsored/consumer app removal: LinkedIn, Facebook, Messenger, Instagram, WhatsApp, X/Twitter, TikTok, Spotify, Disney+, Netflix, Hulu, Prime Video, Amazon, Candy Crush and other King games, Shazam, Duolingo, Pandora, Flipboard, Viber, Photoshop Express, Store McAfee, Dropbox OEM, and Microsoft News, Weather, Solitaire, Tips, Get Help, Feedback Hub, Office hub, Xbox app and Windows 10 extras
+- Reinstall prevention: sponsored installs and suggestions turned off for every existing profile and the Default profile (new users), OneDrive auto-setup removed for new users, `CloudContent` consumer-experience policies written (honoured on Enterprise/Education only)
+- Legacy mode for Windows 10 before 1809, Windows 8.1 and Windows 7 SP1 (WMF 5.1): removal and configuration run, app install/update is skipped; cmdlets and parameters are detected at run time
+- Tests: winget table parsing, multiple-match uninstall arguments, the removal list (never matches Store, Calculator, Photos, Terminal, App Installer, etc.), ASCII-only script, execution-policy guard
+
+### Changed
+- The Store app removal list is one editable array, `$script:AppxRemovalPatterns`
+- Patterns that aren't installed are reported as one summary row instead of one row each
+
+### Known limitations
+- Windows 11 Home/Pro promotional Start pins for new users are not packages and can't be uninstalled; Microsoft's policy to remove them is Enterprise/Education only
+- Consumer McAfee products whose uninstaller isn't silent still need MCPR
+
 ## [5.4] - 2026-11-17
 
 ### Fixed
