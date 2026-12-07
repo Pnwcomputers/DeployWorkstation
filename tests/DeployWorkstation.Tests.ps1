@@ -591,6 +591,23 @@ Describe 'Opt-in structured run reports' {
         $script:Results = [System.Collections.Generic.List[hashtable]]::new()
     }
 
+    It 'accepts an ordinary path with spaces and a trailing separator' {
+        $binding = $script:Ast.ParamBlock.Parameters |
+            Where-Object { $_.Name.VariablePath.UserPath -eq 'StructuredReportDirectory' }
+        $probe = [scriptblock]::Create("param($($binding.Extent.Text)) `$StructuredReportDirectory")
+        $path = 'C:\Report folder\'
+        (& $probe -StructuredReportDirectory $path) | Should -BeExactly $path
+    }
+
+    It 'rejects quotes and control characters during binding before elevated handoff' {
+        $binding = $script:Ast.ParamBlock.Parameters |
+            Where-Object { $_.Name.VariablePath.UserPath -eq 'StructuredReportDirectory' }
+        $probe = [scriptblock]::Create("param($($binding.Extent.Text)) `$StructuredReportDirectory")
+        foreach ($bad in @('C:\Ordinary"folder', ("C:\Report" + [char]10 + 'folder'), ("C:\Report" + [char]0))) {
+            { & $probe -StructuredReportDirectory $bad } | Should -Throw '*double quotes or control characters*'
+        }
+    }
+
     It 'exports warning outcomes to paired files without copying raw event logs' {
         $script:EventLog = @(@{ Message = 'Do not copy this raw log line' })
         $script:Results.Add(@{ Section = 'APP UPDATE'; Item = 'Demo'; Status = 'WARN'; Detail = " =1+1" })

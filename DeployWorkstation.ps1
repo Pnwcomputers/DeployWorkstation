@@ -39,6 +39,12 @@ param(
     [switch]$SkipSystemConfig,
     [switch]$UpdateApps,
     [switch]$NoPause,
+    [ValidateScript({
+        if ($_ -match '["\p{Cc}]') {
+            throw 'StructuredReportDirectory cannot contain double quotes or control characters.'
+        }
+        $true
+    })]
     [string]$StructuredReportDirectory
 )
 
@@ -74,7 +80,18 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
     if ($UpdateApps)           { $params += '-UpdateApps' }
     if ($NoPause)              { $params += '-NoPause' }
     if ($StructuredReportDirectory) {
-        $reportDirectoryArgument = $StructuredReportDirectory -replace '(\\+)$', '$1$1'
+        # Resolve relative paths before the elevated process starts. An absolute
+        # filesystem path also cannot be misread as a bare PowerShell switch.
+        $reportDirectoryProvider = $null
+        $reportDirectoryDrive = $null
+        $reportDirectoryArgument = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+            $StructuredReportDirectory, [ref]$reportDirectoryProvider, [ref]$reportDirectoryDrive)
+        if ($reportDirectoryProvider.Name -ne 'FileSystem') {
+            throw 'StructuredReportDirectory must use the FileSystem provider.'
+        }
+        # Windows command-line quoting treats backslashes before a closing
+        # quote specially, so double a trailing run to preserve it literally.
+        $reportDirectoryArgument = $reportDirectoryArgument -replace '(\\+)$', '$1$1'
         $params += @('-StructuredReportDirectory', "`"$reportDirectoryArgument`"")
     }
     Start-Process -FilePath 'powershell.exe' -ArgumentList $params -Verb RunAs
