@@ -83,3 +83,22 @@ The HTML report (`DeployWorkstation.html`) provides the same information in a da
 
 - Open a [GitHub issue](https://github.com/Pnwcomputers/DeployWorkstation/issues) with the log file attached
 - Email [support@pnwcomputers.com](mailto:support@pnwcomputers.com) for direct support
+
+
+## Structured Run Reports
+
+Use the optional `-StructuredReportDirectory` argument on a normal deployment command to write one JSON and one CSV file alongside the existing log and HTML outputs:
+
+```powershell
+.\DeployWorkstation.ps1 -UpdateApps -SkipBloatwareRemoval -SkipSystemConfig -NoPause -StructuredReportDirectory 'C:\ProgramData\DeployWorkstation\Reports'
+```
+
+The example updates managed apps; it is not a dry run. For a report-only smoke test of the export, use `-SkipAppInstall -SkipBloatwareRemoval -SkipSystemConfig` instead of `-UpdateApps`. Follow the normal administrator prerequisites.
+
+- **Filenames:** `DeployWorkstation-<run-id>.json` and `DeployWorkstation-<run-id>.csv`. The two files share a run ID. Each file is published only after writing to a temporary file in the same directory; a rerun does not overwrite a previous report.
+- **JSON schema v1:** UTC start/finish, script version, computer name, OS build, run mode, deployment outcome, numeric deployment exit code, reboot needed, counters, and item results. `Results` is always an array; a fatal run can contain partial results. `FatalError` captures the terminating failure message, when available.
+- **CSV schema v1:** One `RUN` row even when nothing ran, followed by a `RESULT` row per item. Filter by `RecordType`, `RunId`, and `Status`. Cells that could be parsed as spreadsheet formulas are escaped; use JSON for unaltered values. Section labels and detail text can be localized.
+- **Troubleshooting:** Check for a “Structured report saved” line per file. An unwritable destination logs the reason as a warning without changing the deployment exit code; confirm both files exist if your workflow requires both. Choose a writable local folder. No export is expected if PowerShell rejects prerequisites before execution or if the process is forcibly stopped.
+- **Privacy:** Reports are local and opt-in. Nothing uploads automatically. They do not contain the full event log, but can contain computer names, application names, paths, and error text. Restrict the destination and review reports before sharing.
+
+JSON parsing reference: [Microsoft PowerShell documentation](https://learn.microsoft.com/powershell/module/microsoft.powershell.utility/convertto-json?view=powershell-5.1).

@@ -38,7 +38,8 @@ param(
     [switch]$SkipBloatwareRemoval,
     [switch]$SkipSystemConfig,
     [switch]$UpdateApps,
-    [switch]$NoPause
+    [switch]$NoPause,
+    [string]$StructuredReportDirectory
 )
 
 # ================================
@@ -72,6 +73,10 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
     if ($SkipSystemConfig)     { $params += '-SkipSystemConfig' }
     if ($UpdateApps)           { $params += '-UpdateApps' }
     if ($NoPause)              { $params += '-NoPause' }
+    if ($StructuredReportDirectory) {
+        $reportDirectoryArgument = $StructuredReportDirectory -replace '(\\+)$', '$1$1'
+        $params += @('-StructuredReportDirectory', "`"$reportDirectoryArgument`"")
+    }
     Start-Process -FilePath 'powershell.exe' -ArgumentList $params -Verb RunAs
     exit
 }
@@ -146,6 +151,8 @@ $script:Strings = @{
         PhaseApps         = 'APP INSTALLATION'
         PhaseConfig       = 'SYSTEM CONFIGURATION'
         PhaseReporting    = 'GENERATING REPORT'
+        StructuredReportSaved = 'Structured report saved'
+        StructuredReportFailed = 'Could not save structured report'
 
         # Skip messages
         SkipBloatware     = 'Bloatware removal skipped (-SkipBloatwareRemoval).'
@@ -327,6 +334,8 @@ $script:Strings = @{
         PhaseApps         = 'INSTALACION DE APLICACIONES'
         PhaseConfig       = 'CONFIGURACION DEL SISTEMA'
         PhaseReporting    = 'GENERANDO INFORME'
+        StructuredReportSaved = 'Informe estructurado guardado'
+        StructuredReportFailed = 'No se pudo guardar el informe estructurado'
 
         # Skip messages
         SkipBloatware     = 'Eliminacion de software omitida (-SkipBloatwareRemoval).'
@@ -2329,6 +2338,131 @@ $($logRows -join "`n")
     }
 }
 
+# Machine-readable reports are opt-in. Keep the schema independent of the
+# localized console and HTML text and do not embed the raw event log.
+function New-StructuredRunReport {
+    param(
+        [ValidateSet('SUCCESS','WARNING','FAILED')][string]$OverallStatus,
+        [ValidateSet(0,1,2)][int]$ExitCode,
+        [string]$FatalError = ''
+    )
+    $finished = Get-Date
+    $results = @($script:Results | ForEach-Object {
+        [pscustomobject][ordered]@{
+            Section = [string]$_.Section
+            Item    = [string]$_.Item
+            Status  = [string]$_.Status
+            Detail  = [string]$_.Detail
+        }
+    })
+    [pscustomobject][ordered]@{
+        SchemaVersion = 1
+        RunId         = [guid]::NewGuid().ToString('D')
+        ScriptVersion = [string]$script:Version
+        StartedUtc    = $script:StartTime.ToUniversalTime().ToString('o')
+        FinishedUtc   = $finished.ToUniversalTime().ToString('o')
+        ComputerName  = [string]$env:COMPUTERNAME
+        OsBuild       = [int]$script:OsBuild
+        Mode          = if ($script:UpdateMode) { 'UPDATE' } else { 'DEPLOY' }
+        OverallStatus = $OverallStatus
+        ExitCode      = $ExitCode
+        RebootNeeded  = [bool]$script:Summary.RebootNeeded
+        FatalError    = $FatalError
+        Summary       = $script:Summary
+        Results       = $results
+    }
+}
+
+function Protect-SpreadsheetCell {
+    param([string]$Text)
+    # CSV quoting alone does not prevent a spreadsheet from interpreting a cell
+    # as a formula. Preserve the unaltered value in the JSON export.
+    if ($Text -match '^(\s*[=+\-@]|[\t\r\n])') { return "'" + $Text }
+    return $Text
+}
+
+function ConvertTo-StructuredRunCsv {
+    param([psobject]$Report)
+    $rows = @(
+        [pscustomobject][ordered]@{ RecordType='RUN'; Section=''; Item=''; Status=$Report.OverallStatus; Detail=$Report.FatalError }
+        foreach ($row in $Report.Results) {
+            [pscustomobject][ordered]@{ RecordType='RESULT'; Section=$row.Section; Item=$row.Item; Status=$row.Status; Detail=$row.Detail }
+        }
+    )
+    $rows | ForEach-Object {
+        [pscustomobject][ordered]@{
+            SchemaVersion = $Report.SchemaVersion
+            RunId         = $Report.RunId
+            FinishedUtc   = $Report.FinishedUtc
+            ComputerName  = Protect-SpreadsheetCell $Report.ComputerName
+            Mode          = $Report.Mode
+            ExitCode      = $Report.ExitCode
+            RebootNeeded  = $Report.RebootNeeded
+            RecordType    = $_.RecordType
+            Section       = Protect-SpreadsheetCell $_.Section
+            Item          = Protect-SpreadsheetCell $_.Item
+            Status        = $_.Status
+            Detail        = Protect-SpreadsheetCell $_.Detail
+        }
+    } | ConvertTo-Csv -NoTypeInformation -Delimiter ',' -ErrorAction Stop
+}
+
+function Write-NewRunReportFile {
+    param([string]$Path, [string]$Content, [System.Text.Encoding]$Encoding)
+    # Same-directory rename keeps a partial write out of the final path.
+    # Two-argument File.Move fails rather than replacing an existing report.
+    $temporary = Join-Path (Split-Path -Parent $Path) ('.dwt-' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        [System.IO.File]::WriteAllText($temporary, $Content, $Encoding)
+        [System.IO.File]::Move($temporary, $Path)
+    } finally {
+        if ([System.IO.File]::Exists($temporary)) {
+            try { [System.IO.File]::Delete($temporary) } catch {}
+        }
+    }
+}
+
+function Export-StructuredRunReports {
+    param([string]$Directory, [psobject]$Report)
+    try {
+        $provider = $null
+        $drive = $null
+        $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Directory, [ref]$provider, [ref]$drive)
+        if ($provider.Name -ne 'FileSystem') { throw 'Report directory must use the FileSystem provider.' }
+        [System.IO.Directory]::CreateDirectory($resolved) | Out-Null
+    } catch {
+        Write-Log ("{0} ({1}): {2}" -f (T 'StructuredReportFailed'), $Directory, $_.Exception.Message) -Level 'WARN'
+        return
+    }
+    $stem = 'DeployWorkstation-' + $Report.RunId
+    foreach ($format in 'json','csv') {
+        $path = Join-Path $resolved "$stem.$format"
+        try {
+            if ($format -eq 'json') {
+                $content = ConvertTo-Json -InputObject $Report -Depth 6 -ErrorAction Stop
+            } else {
+                $content = (ConvertTo-StructuredRunCsv -Report $Report) -join [Environment]::NewLine
+            }
+            $encoding = [System.Text.UTF8Encoding]::new(($format -eq 'csv'))
+            Write-NewRunReportFile -Path $path -Content ($content + [Environment]::NewLine) -Encoding $encoding
+            Write-Log ("{0}: {1}" -f (T 'StructuredReportSaved'), $path)
+        } catch {
+            Write-Log ("{0} ({1}): {2}" -f (T 'StructuredReportFailed'), $path, $_.Exception.Message) -Level 'WARN'
+        }
+    }
+}
+
+function Export-RequestedStructuredRunReport {
+    param([string]$Directory, [string]$OverallStatus, [int]$ExitCode, [string]$FatalError = '')
+    if (-not $Directory) { return }
+    try {
+        $runReport = New-StructuredRunReport -OverallStatus $OverallStatus -ExitCode $ExitCode -FatalError $FatalError
+        Export-StructuredRunReports -Directory $Directory -Report $runReport
+    } catch {
+        Write-Log ("{0}: {1}" -f (T 'StructuredReportFailed'), $_.Exception.Message) -Level 'WARN'
+    }
+}
+
 # ================================
 # Console Summary
 # ================================
@@ -2457,6 +2591,7 @@ try {
 
     Set-OverallProgress -Status (T 'PhaseReporting') -Percent $script:PhasePct.ConfigEnd
     Export-HtmlReport -OverallStatus $overallStatus
+    Export-RequestedStructuredRunReport -Directory $StructuredReportDirectory -OverallStatus $overallStatus -ExitCode $script:ExitCode
     Set-OverallProgress -Status (T 'Completed') -Percent $script:PhasePct.Done
 
     Write-Log "===== $(T 'Completed') =====" -Level 'SUCCESS'
@@ -2473,8 +2608,10 @@ try {
 }
 catch {
     $script:ExitCode = 1
-    Write-Log "$(T 'CriticalError'): $($_.Exception.Message)" -Level 'ERROR'
+    $fatalError = $_.Exception.Message
+    Write-Log "$(T 'CriticalError'): $fatalError" -Level 'ERROR'
     try { Export-HtmlReport -OverallStatus 'FAILED' } catch {}
+    Export-RequestedStructuredRunReport -Directory $StructuredReportDirectory -OverallStatus 'FAILED' -ExitCode $script:ExitCode -FatalError $fatalError
     Write-Host "`n*** $(T 'SetupFailed'): $LogPath ***" -ForegroundColor Red
     # Keep the window open so the error can be read (it closes on exit when relaunched elevated)
     if (-not $NoPause) {
