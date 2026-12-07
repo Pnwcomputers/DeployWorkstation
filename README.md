@@ -270,6 +270,7 @@ DeployWorkstation is safe to run on already-deployed workstations. The upgrade l
 | `-UpdateApps` | Upgrade already-installed managed apps in-place |
 | `-LogPath <path>` | Custom path for the log file |
 | `-ReportPath <path>` | Custom path for the HTML report |
+| `-StructuredReportDirectory <path>` | Optional directory for a paired, run-specific JSON and CSV export |
 | `-NoPause` | Don't wait for Enter at the end (for RMM, scheduled tasks, or scripted runs) |
 
 ### Exit Codes
@@ -301,9 +302,9 @@ Find winget IDs with: `winget search <AppName>`
 
 | Profile | Use Case | Applications | Configuration |
 |---------|----------|--------------|---------------|
-| **[Corporate](Config/Examples/Corporate.json)** | Business workstations | Office tools, security software | [Details](docs/CONFIGURATION.md#corporate) |
-| **[Developer](Config/Examples/Developer.json)** | Programming workstations | IDEs, development tools | [Details](docs/CONFIGURATION.md#developer) |
-| **[Home User](Config/Examples/HomeUser.json)** | Personal computers | Media, communication apps | [Details](docs/CONFIGURATION.md#home-user) |
+| **[Corporate](config/Examples/Corporate.json)** | Business workstations | Office tools, security software | [Details](docs/CONFIGURATION.md#corporate) |
+| **[Developer](config/Examples/Developer.json)** | Programming workstations | IDEs, development tools | [Details](docs/CONFIGURATION.md#developer) |
+| **[Home User](config/Examples/HomeUser.json)** | Personal computers | Media, communication apps | [Details](docs/CONFIGURATION.md#home-user) |
 
 ## 📊 Feature Comparison
 
@@ -452,7 +453,7 @@ DeployWorkstation/
 - 🚀 Domain Integration
 - 🚀 Cloud Configuration Sync
 - 🚀 Windows Server Hardening Mode (no app install)
-- 📊 Analytics & Telemetry (CSV/JSON export for fleet tracking)
+- 📊 Fleet analytics: opt-in local [CSV/JSON export](docs/TROUBLESHOOTING.md#structured-run-reports) implemented here; centralized aggregation is a follow-up
 
 ## 🤝 Contributing
 

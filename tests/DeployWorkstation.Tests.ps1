@@ -6,7 +6,7 @@
 
 BeforeDiscovery {
     $configCases = @(
-        Get-ChildItem (Join-Path (Split-Path $PSScriptRoot -Parent) 'Config\Examples\*.json') -ErrorAction SilentlyContinue |
+        Get-ChildItem (Join-Path (Split-Path $PSScriptRoot -Parent) 'config/Examples/*.json') -ErrorAction SilentlyContinue |
             ForEach-Object { @{ Name = $_.Name; Path = $_.FullName } }
     )
 }
@@ -40,7 +40,9 @@ BeforeAll {
         'Get-WingetVersionString', 'Test-WingetVersionOk', 'Get-WingetCompatArgs',
         'Get-WingetIdStatus', 'Test-WingetIdExists', 'Resolve-WingetPackageId',
         'Invoke-WingetWithRetry', 'Write-WingetDiagnostics', 'Get-UninstallCommand',
-        'Remove-WingetApps', 'Get-WingetListIds', 'Test-AppxErrorCode', 'Export-HtmlReport'
+        'Remove-WingetApps', 'Get-WingetListIds', 'Test-AppxErrorCode', 'Export-HtmlReport',
+        'New-StructuredRunReport', 'Protect-SpreadsheetCell', 'ConvertTo-StructuredRunCsv',
+        'Write-NewRunReportFile', 'Export-StructuredRunReports'
     )
     $functions = $script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) |
                  Where-Object { $_.Name -in $functionNames }
@@ -128,7 +130,7 @@ Describe 'Configuration Validation' {
         }
 
         It 'Should have at least one example configuration' {
-            @(Get-ChildItem (Join-Path $script:RepoRoot 'Config\Examples\*.json')).Count | Should -BeGreaterThan 0
+            @(Get-ChildItem (Join-Path $script:RepoRoot 'config/Examples/*.json')).Count | Should -BeGreaterThan 0
         }
     }
 }
@@ -536,6 +538,12 @@ Describe 'Get-UninstallCommand' {
 
 Describe 'Export-HtmlReport' {
     BeforeAll {
+        # Report rendering takes deterministic host metadata on every test OS.
+        function Get-CimInstance {
+            param([string]$ClassName)
+            if ($ClassName -ne 'Win32_Processor') { throw "Unexpected CIM class: $ClassName" }
+            [pscustomobject]@{ Name = 'Synthetic test CPU' }
+        }
         $script:OsInfo       = [pscustomobject]@{ Caption = 'Microsoft Windows 11 Pro'; TotalVisibleMemorySize = 16777216; LastBootUpTime = (Get-Date).AddHours(-5) }
         $script:OsBuild      = 26100
         $script:StartTime    = (Get-Date).AddMinutes(-3)
@@ -570,5 +578,90 @@ Describe 'Export-HtmlReport' {
         $html | Should -Match 'Apps Installed / OK'
         $html | Should -Match ">$([regex]::Escape($script:Version))<"
         $html | Should -Not -Match 'class="reboot"'
+    }
+}
+
+Describe 'Opt-in structured run reports' {
+    BeforeEach {
+        Reset-Fakes
+        $script:StartTime = (Get-Date).AddMinutes(-2)
+        $script:OsBuild = 26100
+        $script:UpdateMode = $true
+        $script:Summary.RebootNeeded = $true
+        $script:Results = [System.Collections.Generic.List[hashtable]]::new()
+    }
+
+    It 'accepts an ordinary path with spaces and a trailing separator' {
+        $binding = $script:Ast.ParamBlock.Parameters |
+            Where-Object { $_.Name.VariablePath.UserPath -eq 'StructuredReportDirectory' }
+        $probe = [scriptblock]::Create("param($($binding.Extent.Text)) `$StructuredReportDirectory")
+        $path = 'C:\Report folder\'
+        (& $probe -StructuredReportDirectory $path) | Should -BeExactly $path
+    }
+
+    It 'rejects quotes and control characters during binding before elevated handoff' {
+        $binding = $script:Ast.ParamBlock.Parameters |
+            Where-Object { $_.Name.VariablePath.UserPath -eq 'StructuredReportDirectory' }
+        $probe = [scriptblock]::Create("param($($binding.Extent.Text)) `$StructuredReportDirectory")
+        foreach ($bad in @('C:\Ordinary"folder', ("C:\Report" + [char]10 + 'folder'), ("C:\Report" + [char]0))) {
+            { & $probe -StructuredReportDirectory $bad } | Should -Throw '*double quotes or control characters*'
+        }
+    }
+
+    It 'exports warning outcomes to paired files without copying raw event logs' {
+        $script:EventLog = @(@{ Message = 'Do not copy this raw log line' })
+        $script:Results.Add(@{ Section = 'APP UPDATE'; Item = 'Demo'; Status = 'WARN'; Detail = " =1+1" })
+        $report = New-StructuredRunReport -OverallStatus 'WARNING' -ExitCode 2
+        $directory = Join-Path $TestDrive 'shared run reports'
+        Export-StructuredRunReports -Directory $directory -Report $report
+        $files = @(Get-ChildItem -LiteralPath $directory -File)
+        $files.Count | Should -Be 2
+        $rawJson = Get-Content -LiteralPath (Join-Path $directory "DeployWorkstation-$($report.RunId).json") -Raw
+        $decoded = ConvertFrom-Json -InputObject $rawJson
+        $decoded.SchemaVersion | Should -Be 1
+        $decoded.ExitCode | Should -Be 2
+        $decoded.OverallStatus | Should -Be 'WARNING'
+        $decoded.Mode | Should -Be 'UPDATE'
+        $decoded.RebootNeeded | Should -BeTrue
+        @($decoded.Results).Count | Should -Be 1
+        $decoded.Results[0].Detail | Should -BeExactly ' =1+1'
+        $rawJson | Should -Not -Match 'Do not copy this raw log line'
+        $rows = @(Import-Csv -LiteralPath (Join-Path $directory "DeployWorkstation-$($report.RunId).csv"))
+        $rows.Count | Should -Be 2
+        $rows[0].RecordType | Should -Be 'RUN'
+        $rows[1].RecordType | Should -Be 'RESULT'
+        $rows[1].Detail | Should -BeExactly "' =1+1"
+        $rows[1].RunId | Should -Be $decoded.RunId
+    }
+
+    It 'represents a failed run without item rows and preserves CSV multiline text' {
+        $failure = "Error writing x,`nLine with `"quotes`""
+        $report = New-StructuredRunReport -OverallStatus 'FAILED' -ExitCode 1 -FatalError $failure
+        $report.Results.Count | Should -Be 0
+        $json = ConvertTo-Json -InputObject $report -Depth 6
+        $json | Should -Match '"Results":\s*\[\s*\]'
+        $row = ConvertTo-StructuredRunCsv -Report $report | ConvertFrom-Csv
+        $row.RecordType | Should -Be 'RUN'
+        $row.ExitCode | Should -Be '1'
+        $row.Detail | Should -BeExactly $failure
+    }
+
+    It 'does not overwrite a file or leave a temporary file on a collision' {
+        $directory = Join-Path $TestDrive 'collision'
+        New-Item -Path $directory -ItemType Directory | Out-Null
+        $path = Join-Path $directory 'existing.json'
+        Set-Content -LiteralPath $path -Value 'first'
+        { Write-NewRunReportFile -Path $path -Content 'second' -Encoding ([Text.Encoding]::UTF8) } | Should -Throw
+        (Get-Content -LiteralPath $path) | Should -Be 'first'
+        @(Get-ChildItem -LiteralPath $directory -Force).Count | Should -Be 1
+    }
+
+    It 'reports write failures without throwing from the optional exporter' {
+        $path = Join-Path $TestDrive 'ordinary-file'
+        Set-Content -LiteralPath $path -Value 'not a directory'
+        $report = New-StructuredRunReport -OverallStatus 'SUCCESS' -ExitCode 0
+        { Export-StructuredRunReports -Directory $path -Report $report } | Should -Not -Throw
+        ($global:DWT_Log -join "`n") | Should -Match '\[WARN\] Could not save structured report'
+        (Get-Content -LiteralPath $path) | Should -Be 'not a directory'
     }
 }

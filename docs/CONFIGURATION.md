@@ -2,7 +2,7 @@
 
 ## Overview
 
-DeployWorkstation is configured via **command-line parameters** passed to `DeployWorkstation.ps1`. The `Config/Examples/` directory contains **reference JSON profiles** showing representative app lists for different deployment scenarios — these files are not loaded by the script automatically, but serve as a guide for customizing the `$script:ManagedApps` array.
+DeployWorkstation is configured via **command-line parameters** passed to `DeployWorkstation.ps1`. The `config/Examples/` directory contains **reference JSON profiles** showing representative app lists for different deployment scenarios — these files are not loaded by the script automatically, but serve as a guide for customizing the `$script:ManagedApps` array.
 
 ---
 
@@ -38,10 +38,10 @@ Find winget IDs with: `winget search <AppName> --source winget`
 
 ## Example Profiles (Reference Only)
 
-The following JSON files in `Config/Examples/` show suggested app lists for different deployment types. They are **not read by the script** — use them as a reference when updating `$script:ManagedApps`.
+The following JSON files in `config/Examples/` show suggested app lists for different deployment types. They are **not read by the script** — use them as a reference when updating `$script:ManagedApps`.
 
 <a name="corporate"></a>
-### Corporate Profile — [Corporate.json](../Config/Examples/Corporate.json)
+### Corporate Profile — [Corporate.json](../config/Examples/Corporate.json)
 
 Designed for business workstations. Emphasizes security, productivity, and enterprise tooling:
 - Core: Chrome, 7-Zip, Acrobat Reader, VLC, Malwarebytes
@@ -49,7 +49,7 @@ Designed for business workstations. Emphasizes security, productivity, and enter
 - Security: Windows Defender enabled, consumer features disabled
 
 <a name="developer"></a>
-### Developer Profile — [Developer.json](../Config/Examples/Developer.json)
+### Developer Profile — [Developer.json](../config/Examples/Developer.json)
 
 Designed for programming workstations. Adds development tooling on top of the core set:
 - Core: Chrome, 7-Zip, Acrobat Reader, VLC
@@ -58,7 +58,7 @@ Designed for programming workstations. Adds development tooling on top of the co
 - Developer mode enabled
 
 <a name="home-user"></a>
-### Home User Profile — [HomeUser.json](../Config/Examples/HomeUser.json)
+### Home User Profile — [HomeUser.json](../config/Examples/HomeUser.json)
 
 Designed for personal/home computers. Lighter touch — preserves media apps:
 - Core: Chrome, 7-Zip, Acrobat Reader, VLC
