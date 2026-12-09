@@ -133,7 +133,7 @@ Write-Host "  Windows Workstation Deployment Toolkit" -ForegroundColor DarkGray
 Write-Host ""
 Write-Host ("=" * 70) -ForegroundColor DarkCyan
 Write-Host "   DeployWorkstation v$($script:Version) -- Automated Win10/11 Setup & Hardening    " -ForegroundColor Cyan
-Write-Host "   Pacific Northwest Computers  |  jon@pnwcomputers.com               " -ForegroundColor Gray
+Write-Host "   Pacific Northwest Computers  |  pnwcomputers@pm.me                 " -ForegroundColor Gray
 Write-Host "   Bloatware Removal  /  App Install  /  System Configuration         " -ForegroundColor DarkGray
 Write-Host ("=" * 70) -ForegroundColor DarkCyan
 Write-Host ""
@@ -2326,7 +2326,7 @@ $($logRows -join "`n")
   </div>
 </details>
 
-<footer>Pacific Northwest Computers &nbsp;&bull;&nbsp; jon@pnwcomputers.com &nbsp;&bull;&nbsp; 360-624-7379</footer>
+<footer>Pacific Northwest Computers &nbsp;&bull;&nbsp; pnwcomputers@pm.me &nbsp;&bull;&nbsp; 360-624-7379</footer>
 </body>
 </html>
 "@

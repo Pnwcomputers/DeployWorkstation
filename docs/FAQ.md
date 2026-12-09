@@ -95,4 +95,4 @@ The badge reflects whether any individual item failed or warned. A `WARNING` bad
 
 **Q: How do I get support?**
 - Open a [GitHub issue](https://github.com/Pnwcomputers/DeployWorkstation/issues) and attach your `DeployWorkstation.log`
-- Email [support@pnwcomputers.com](mailto:support@pnwcomputers.com)
+- Email [pnwcomputers@pm.me](mailto:pnwcomputers@pm.me)

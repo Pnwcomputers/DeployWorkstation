@@ -462,7 +462,7 @@ We welcome contributions! Here's how to get started:
 - **📖 Documentation** — Improve README clarity, add configuration examples, create troubleshooting guides
 - **🐛 Bug Reports** — Open issues with detailed descriptions, system info, and log excerpts
 - **💡 Feature Requests** — Open issues with `[FEATURE]` tag, describe use case and benefits
-- **🔒 Security Issues** — Email [support@pnwcomputers.com](mailto:support@pnwcomputers.com) with proof of concept; allow reasonable disclosure time
+- **🔒 Security Issues** — Email [pnwcomputers@pm.me](mailto:pnwcomputers@pm.me) with proof of concept; allow reasonable disclosure time
 
 ## 📄 License
 
@@ -473,7 +473,7 @@ This project is licensed under the MIT License — See the [LICENSE](LICENSE.md)
 - 📖 **Documentation**: Check this README and the [project wiki](docs/)
 - 🐛 **Bug Reports**: Open an issue on GitHub
 - 💡 **Feature Requests**: Open an issue with `[FEATURE]` tag
-- 💬 **General Support**: [support@pnwcomputers.com](mailto:support@pnwcomputers.com)
+- 💬 **General Support**: [pnwcomputers@pm.me](mailto:pnwcomputers@pm.me)
 
 ---
 

@@ -75,7 +75,7 @@ test(core): add unit tests for bloatware removal
 
 For security-related issues:
 1. **DO NOT** open a public issue
-2. Email security@pnwcomputers.com
+2. Email pnwcomputers@pm.me
 3. Include proof of concept (if safe)
 4. Allow reasonable time for response
 
@@ -83,7 +83,7 @@ For security-related issues:
 
 - Check existing issues and documentation
 - Join discussions in GitHub Discussions
-- Email support@pnwcomputers.com for questions
+- Email pnwcomputers@pm.me for questions
 
 ## 🙏 Recognition
 

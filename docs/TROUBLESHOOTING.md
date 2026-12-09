@@ -82,7 +82,7 @@ The HTML report (`DeployWorkstation.html`) provides the same information in a da
 ## Getting Help
 
 - Open a [GitHub issue](https://github.com/Pnwcomputers/DeployWorkstation/issues) with the log file attached
-- Email [support@pnwcomputers.com](mailto:support@pnwcomputers.com) for direct support
+- Email [pnwcomputers@pm.me](mailto:pnwcomputers@pm.me) for direct support
 
 
 ## Structured Run Reports
