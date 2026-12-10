@@ -48,6 +48,14 @@ param(
     [string]$StructuredReportDirectory
 )
 
+# Recovery-to-deployment boundary: do not provision a PE/RE session.
+# This must execute before execution-policy changes, log writes, elevation
+# relaunches, package operations, or system configuration.
+if (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT' -ErrorAction Stop) {
+    Write-Error 'DeployWorkstation requires a booted full Windows installation, not WinPE/WinRE.' -ErrorAction Continue
+    exit 1
+}
+
 # ================================
 # Configuration & Setup
 # ================================
