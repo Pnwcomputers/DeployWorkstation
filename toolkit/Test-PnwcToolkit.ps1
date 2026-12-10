@@ -4,7 +4,7 @@
 param()
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'PNWC.Toolkit.psm1') -Force
-$root = Join-Path ([IO.Path]::GetTempPath()) ('pnwc-contract-' + [guid]::NewGuid().ToString('N'))
+$root = Join-Path ((Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Temp')) ('pnwc-contract-' + [guid]::NewGuid().ToString('N'))
 $script:checks = 0
 function Check([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }; $script:checks++
@@ -23,6 +23,8 @@ try {
     foreach ($id in @('../escape','bad space','CON','case.','a/b')) { Refuses { Initialize-PnwcCase -CaseRoot $root -CaseId $id } "Accepted unsafe ID $id" }
     Refuses { Initialize-PnwcCase -CaseRoot '\\server\share' -CaseId test } 'Accepted UNC root.'
     Refuses { Initialize-PnwcCase -CaseRoot ($root + '\..\other') -CaseId test } 'Accepted traversal.'
+    Refuses { Initialize-PnwcCase -CaseRoot ($root + '\SHORT~1') -CaseId test } 'Accepted ambiguous short alias.'
+    Refuses { Initialize-PnwcCase -CaseRoot ($root + '\trailing.') -CaseId test } 'Accepted trailing dot alias.'
     $r = Write-PnwcStageResult -CaseDirectory $case.CaseDirectory -Tool SystemTester -ToolVersion 'test-1' -Status Partial -Summary '<script>alert("x")</script>&' -NativeExitCode 2 -Details @{ unavailable = @('BitLocker') }
     Check ($r.Result.exitCode -eq 10 -and $r.Result.nativeExitCode -eq 2) 'Exit mapping lost native status.'
     [void](Write-PnwcStageResult -CaseDirectory $case.CaseDirectory -Tool Fix-DriveAccess -ToolVersion '=1+1' -Status Succeeded -Summary ' =HYPERLINK("https://example.invalid")')
@@ -53,7 +55,7 @@ try {
     Write-Host "$script:checks toolkit contract fixture checks passed."
 } finally {
     $resolved = [IO.Path]::GetFullPath($root)
-    $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+    $tempRoot = [IO.Path]::GetFullPath((Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Temp'))
     if (-not $resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($resolved) -notlike 'pnwc-contract-*') { throw 'Unsafe fixture cleanup path.' }
     if (Test-Path -LiteralPath $resolved) { Remove-Item -LiteralPath $resolved -Recurse -Force }
 }

@@ -6,8 +6,10 @@ $script:StatusCodes = @{ Succeeded = 0; Partial = 10; Failed = 20; Unavailable =
 function Assert-PnwcPath {
     param([Parameter(Mandatory)][string]$Path)
     if ($Path -notmatch '^[A-Za-z]:[\\/]' -or $Path -match '(^|[\\/])\.\.?([\\/]|$)' -or
+        $Path -match '[*?"<>|\x00-\x1f]|[. ]([\\/]|$)|(^|[\\/])(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|[\\/]|$)' -or
         $Path.Substring(2).Contains(':')) { throw 'Use an absolute local path without traversal or streams.' }
     $full = [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
+    if ($full -match '~[0-9]') { throw 'Use a long local path; short aliases are refused.' }
     $cursor = $full
     while ($cursor) {
         if (Test-Path -LiteralPath $cursor) {
@@ -75,7 +77,7 @@ function Assert-PnwcResult {
     if ($Result.schemaVersion -cne '1.0' -or $Result.caseId -cne $CaseId -or
         -not [guid]::TryParse($Result.resultId, [ref]$guid) -or
         -not [DateTimeOffset]::TryParse($Result.timestampUtc, [ref]$date) -or
-        -not $script:StatusCodes.ContainsKey([string]$Result.status) -or
+        $Result.status -cnotin @('Succeeded','Partial','Failed','Unavailable','Cancelled') -or
         ($Result.exitCode -isnot [int] -and $Result.exitCode -isnot [long]) -or
         $Result.exitCode -ne $script:StatusCodes[[string]$Result.status] -or
         $Result.tool -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' -or
@@ -100,6 +102,7 @@ function Write-PnwcStageResult {
         [string[]]$Artifacts = @(), [object]$Details = $null, [Nullable[int]]$NativeExitCode = $null
     )
     $case = Get-PnwcCase $CaseDirectory
+    $Status = @('Succeeded','Partial','Failed','Unavailable','Cancelled') | Where-Object { $_ -ieq $Status }
     $id = [guid]::NewGuid().ToString('D')
     $result = [pscustomobject][ordered]@{
         schemaVersion = '1.0'; caseId = $case.CaseId; resultId = $id; timestampUtc = [DateTime]::UtcNow.ToString('o')
