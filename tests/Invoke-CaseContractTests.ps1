@@ -22,7 +22,8 @@ function Assert-CaseThrows {
 }
 Assert-CaseTest (@($parseErrors).Count -eq 0) 'Production script failed to parse.'
 
-$fixture = Join-Path ([IO.Path]::GetTempPath()) ('pnwc-deploy-case-' + [guid]::NewGuid().ToString('N'))
+$fixtureParent = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Temp'
+$fixture = Join-Path $fixtureParent ('pnwc-deploy-case-' + [guid]::NewGuid().ToString('N'))
 $null = [IO.Directory]::CreateDirectory($fixture)
 try {
     $guard = @($ast.EndBlock.Statements | Where-Object {
@@ -136,7 +137,7 @@ exit 0
 } finally {
     # Only the generated fixture tree is removed, never a caller-supplied path.
     $resolved = [IO.Path]::GetFullPath($fixture)
-    if ((Split-Path $resolved -Leaf) -like 'pnwc-deploy-case-*' -and (Split-Path $resolved -Parent) -eq ([IO.Path]::GetTempPath().TrimEnd('\'))) {
+    if ((Split-Path $resolved -Leaf) -like 'pnwc-deploy-case-*' -and (Split-Path $resolved -Parent) -eq ([IO.Path]::GetFullPath($fixtureParent).TrimEnd('\'))) {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }
