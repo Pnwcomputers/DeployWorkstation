@@ -60,7 +60,7 @@ explicitly when collecting those files in the case. Forced termination can
 leave no final stage result. A successful execution result is not a deployment
 or health certification.
 
-The central [technician operations manual](https://github.com/Pnwcomputers/PNWC-WinPE-Builder/blob/main/docs/OPERATIONS.md)
+The central [technician operations manual](https://github.com/Pnwcomputers/PNWC-WinPE-Builder/blob/a410c1f909c858ebe45ba3afafed342d2aaf1aed/docs/OPERATIONS.md)
 describes the case workflow and remaining bench validation. These changes do
 not establish production readiness or physical WinPE compatibility.
 

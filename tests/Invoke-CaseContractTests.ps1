@@ -141,3 +141,6 @@ exit 0
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }
+
+# Guard fixtures intentionally set native failures; clear them for CI wrappers.
+exit 0
