@@ -14,23 +14,39 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v4
 
+    - name: Case contract and recovery boundary fixtures (PowerShell 7)
+      shell: pwsh
+      run: ./tests/Invoke-CaseContractTests.ps1
+
+    - name: Case contract and recovery boundary fixtures (Windows PowerShell 5.1)
+      shell: powershell
+      run: ./tests/Invoke-CaseContractTests.ps1
+
+    - name: Shared case contract fixtures (PowerShell 7)
+      shell: pwsh
+      run: ./toolkit/Test-PnwcToolkit.ps1
+
+    - name: Shared case contract fixtures (Windows PowerShell 5.1)
+      shell: powershell
+      run: ./toolkit/Test-PnwcToolkit.ps1
+
     - name: Install Pester 5 (PowerShell 7)
       shell: pwsh
       run: |
         Set-PSRepository PSGallery -InstallationPolicy Trusted
-        Install-Module -Name Pester -MinimumVersion 5.5.0 -Force -SkipPublisherCheck
+        Install-Module -Name Pester -RequiredVersion 5.5.0 -Force -SkipPublisherCheck
 
     - name: Install Pester 5 (Windows PowerShell 5.1)
       shell: powershell
       run: |
         Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force | Out-Null
         Set-PSRepository PSGallery -InstallationPolicy Trusted
-        Install-Module -Name Pester -MinimumVersion 5.5.0 -Force -SkipPublisherCheck
+        Install-Module -Name Pester -RequiredVersion 5.5.0 -Force -SkipPublisherCheck
 
     - name: Run Pester Tests (PowerShell 7)
       shell: pwsh
       run: |
-        Import-Module Pester -MinimumVersion 5.5.0
+        Import-Module Pester -RequiredVersion 5.5.0
         $config = New-PesterConfiguration
         $config.Run.Path                = 'tests'
         $config.Run.Exit                = $true
@@ -44,7 +60,7 @@ jobs:
     - name: Run Pester Tests (Windows PowerShell 5.1)
       shell: powershell
       run: |
-        Import-Module Pester -MinimumVersion 5.5.0
+        Import-Module Pester -RequiredVersion 5.5.0
         $config = New-PesterConfiguration
         $config.Run.Path         = 'tests'
         $config.Run.Exit         = $true

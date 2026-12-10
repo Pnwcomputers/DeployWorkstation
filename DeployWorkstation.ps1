@@ -45,7 +45,14 @@ param(
         }
         $true
     })]
-    [string]$StructuredReportDirectory
+    [string]$StructuredReportDirectory,
+    [ValidateScript({
+        if ($_ -match '["\p{Cc}]') { throw 'CaseRoot cannot contain double quotes or control characters.' }
+        $true
+    })]
+    [string]$CaseRoot,
+    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')]
+    [string]$CaseId
 )
 
 # Recovery-to-deployment boundary: do not provision a PE/RE session.
@@ -54,6 +61,10 @@ param(
 if (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT' -ErrorAction Stop) {
     Write-Error 'DeployWorkstation requires a booted full Windows installation, not WinPE/WinRE.' -ErrorAction Continue
     exit 1
+}
+
+if ([bool]$CaseRoot -ne [bool]$CaseId) {
+    throw 'CaseRoot and CaseId must be supplied together.'
 }
 
 # ================================
@@ -101,6 +112,15 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
         # quote specially, so double a trailing run to preserve it literally.
         $reportDirectoryArgument = $reportDirectoryArgument -replace '(\\+)$', '$1$1'
         $params += @('-StructuredReportDirectory', "`"$reportDirectoryArgument`"")
+    }
+    if ($CaseRoot) {
+        $caseProvider = $null
+        $caseDrive = $null
+        $caseRootArgument = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+            $CaseRoot, [ref]$caseProvider, [ref]$caseDrive)
+        if ($caseProvider.Name -ne 'FileSystem') { throw 'CaseRoot must use the FileSystem provider.' }
+        $caseRootArgument = $caseRootArgument -replace '(\\+)$', '$1$1'
+        $params += @('-CaseRoot', "`"$caseRootArgument`"", '-CaseId', $CaseId)
     }
     Start-Process -FilePath 'powershell.exe' -ArgumentList $params -Verb RunAs
     exit
@@ -2488,6 +2508,47 @@ function Export-RequestedStructuredRunReport {
     }
 }
 
+# The shared case is opt-in; the single-file utility and its existing report
+# interfaces continue to work without the adjacent toolkit module.
+function Initialize-RequestedDeploymentCase {
+    param([string]$Root, [string]$Id, [string]$ModulePath)
+    if (-not $Root -and -not $Id) { return $null }
+    if (-not $Root -or -not $Id) { throw 'CaseRoot and CaseId must be supplied together.' }
+    Import-Module -Name $ModulePath -Force -ErrorAction Stop
+    Initialize-PnwcCase -CaseRoot $Root -CaseId $Id
+}
+
+function Export-DeploymentCaseResult {
+    param([string]$OverallStatus, [int]$ExitCode, [string]$FatalError = '')
+    if (-not $script:ToolkitCase) { return $true }
+    try {
+        $report = New-StructuredRunReport -OverallStatus $OverallStatus -ExitCode $ExitCode -FatalError $FatalError
+        $caseStatus = switch ($OverallStatus) {
+            'FAILED' { 'Failed' }
+            'WARNING' { 'Partial' }
+            default {
+                # Existing process codes count specific counters. Preserve that
+                # interface while retaining any item-level warnings in the case.
+                if (@($report.Results | Where-Object { $_.Status -in @('WARN','FAIL','FAILED','ERROR') }).Count) { 'Partial' }
+                else { 'Succeeded' }
+            }
+        }
+        $null = Write-PnwcStageResult -CaseDirectory $script:ToolkitCase.CaseDirectory `
+            -Tool 'DeployWorkstation' -ToolVersion $script:Version -Status $caseStatus `
+            -Summary ("Workstation {0}: {1}; restart required: {2}." -f $report.Mode, $caseStatus, $report.RebootNeeded) `
+            -NativeExitCode $ExitCode -Details ([ordered]@{
+                run = $report
+                limits = @('Execution results only; not a health or deployment certification.',
+                    'Legacy HTML and log paths are independent of the case unless explicitly selected.',
+                    'A forcibly terminated run may have no final stage result.')
+            }) -ErrorAction Stop
+        return $true
+    } catch {
+        Write-Log ("Could not save PNWC case result: {0}" -f $_.Exception.Message) -Level 'WARN'
+        return $false
+    }
+}
+
 # ================================
 # Console Summary
 # ================================
@@ -2527,8 +2588,12 @@ $script:PhasePct = @{ Init = 5; BloatStart = 5; BloatEnd = 40; AppsStart = 40; A
 # Process exit code: 0 = success, 1 = critical error, 2 = completed with warnings
 $script:ExitCode = 0
 $script:AppsSkippedNoWinget = $false
+$script:ToolkitCase = $null
 
 try {
+    # Fail before package/system changes when a requested case cannot be opened.
+    $script:ToolkitCase = Initialize-RequestedDeploymentCase -Root $CaseRoot -Id $CaseId `
+        -ModulePath (Join-Path $scriptRoot 'toolkit\PNWC.Toolkit.psm1')
     Set-OverallProgress -Status (T 'ManagingSources') -Percent $script:PhasePct.Init
 
     # winget is needed only for app install/update and the winget uninstall pass.
@@ -2616,6 +2681,10 @@ try {
 
     Set-OverallProgress -Status (T 'PhaseReporting') -Percent $script:PhasePct.ConfigEnd
     Export-HtmlReport -OverallStatus $overallStatus
+    if (-not (Export-DeploymentCaseResult -OverallStatus $overallStatus -ExitCode $script:ExitCode)) {
+        $script:ExitCode = 2
+        $overallStatus = 'WARNING'
+    }
     Export-RequestedStructuredRunReport -Directory $StructuredReportDirectory -OverallStatus $overallStatus -ExitCode $script:ExitCode
     Set-OverallProgress -Status (T 'Completed') -Percent $script:PhasePct.Done
 
@@ -2636,6 +2705,7 @@ catch {
     $fatalError = $_.Exception.Message
     Write-Log "$(T 'CriticalError'): $fatalError" -Level 'ERROR'
     try { Export-HtmlReport -OverallStatus 'FAILED' } catch {}
+    $null = Export-DeploymentCaseResult -OverallStatus 'FAILED' -ExitCode $script:ExitCode -FatalError $fatalError
     Export-RequestedStructuredRunReport -Directory $StructuredReportDirectory -OverallStatus 'FAILED' -ExitCode $script:ExitCode -FatalError $fatalError
     Write-Host "`n*** $(T 'SetupFailed'): $LogPath ***" -ForegroundColor Red
     # Keep the window open so the error can be read (it closes on exit when relaunched elevated)

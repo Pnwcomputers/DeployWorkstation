@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Pnwcomputers/PNWC-WinPE-Builder/toolkit/stage-result.schema.json",
+  "title": "PNWC stage result 1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "caseId", "resultId", "timestampUtc", "tool", "toolVersion", "status", "exitCode", "nativeExitCode", "summary", "artifacts", "details"],
+  "properties": {
+    "schemaVersion": {"const": "1.0"},
+    "caseId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
+    "resultId": {"type": "string", "format": "uuid"},
+    "timestampUtc": {"type": "string", "format": "date-time"},
+    "tool": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+    "toolVersion": {"type": "string", "minLength": 1, "maxLength": 128},
+    "status": {"enum": ["Succeeded", "Partial", "Failed", "Unavailable", "Cancelled"]},
+    "exitCode": {"enum": [0, 10, 20, 30, 40]},
+    "nativeExitCode": {"type": ["integer", "null"]},
+    "summary": {"type": "string", "maxLength": 8192},
+    "artifacts": {"type": "array", "items": {"type": "string"}},
+    "details": {}
+  },
+  "allOf": [
+    {"if": {"properties": {"status": {"const": "Succeeded"}}}, "then": {"properties": {"exitCode": {"const": 0}}}},
+    {"if": {"properties": {"status": {"const": "Partial"}}}, "then": {"properties": {"exitCode": {"const": 10}}}},
+    {"if": {"properties": {"status": {"const": "Failed"}}}, "then": {"properties": {"exitCode": {"const": 20}}}},
+    {"if": {"properties": {"status": {"const": "Unavailable"}}}, "then": {"properties": {"exitCode": {"const": 30}}}},
+    {"if": {"properties": {"status": {"const": "Cancelled"}}}, "then": {"properties": {"exitCode": {"const": 40}}}}
+  ]
+}
