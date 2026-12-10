@@ -19,6 +19,22 @@ A PowerShell-based, automated provisioning solution that transforms Windows 10 &
 
 ---
 
+## PNWC recovery-to-deployment handoff
+
+Use [PNWC WinPE Builder](https://github.com/Pnwcomputers/PNWC-WinPE-Builder)
+for authorized recovery and installation preparation. Export required reports,
+verify recovered files and obtain approval before reinstalling Windows.
+DeployWorkstation runs only after booting the installed full Windows OS;
+it explicitly refuses environments advertising the WinPE/WinRE MiniNT marker
+before configuration or logging. It does not execute automatically from WinPE.
+
+After Windows boots, review the normal DeployWorkstation options and choose
+the intended configuration. Save logs to the approved technician case folder
+using the existing `-StructuredReportDirectory` option. After provisioning and
+any required restart, use [SystemTester](https://github.com/Pnwcomputers/SystemTester)
+for an authorized baseline assessment; review execution results rather than
+treating them as a health certification.
+
 # 📌 Version 5.5
 
 ## 🧹 Removal & Compatibility Fixes in v5.5
