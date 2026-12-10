@@ -1,0 +1,3 @@
+
+# Preserve identical vendored contract bytes across all toolkit repositories.
+toolkit/* -text -eol
