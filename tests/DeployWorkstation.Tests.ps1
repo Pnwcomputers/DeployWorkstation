@@ -99,9 +99,8 @@ Describe 'DeployWorkstation Prerequisites' {
             $PSVersionTable.PSVersion.Major | Should -BeGreaterOrEqual 5
         }
 
-        It 'Should have internet connectivity' -Skip:($env:OS -ne 'Windows_NT') {
-            Test-NetConnection -ComputerName '8.8.8.8' -Port 53 -InformationLevel Quiet | Should -Be $true
-        }
+        # Connectivity is a deployment input, not a regression-suite prerequisite.
+        # Offline and unavailable-source behavior is exercised with fake winget.
     }
 
     Context 'File Structure' {

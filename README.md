@@ -19,6 +19,61 @@ A PowerShell-based, automated provisioning solution that transforms Windows 10 &
 
 ---
 
+## PNWC recovery-to-deployment handoff
+
+Use [PNWC WinPE Builder](https://github.com/Pnwcomputers/PNWC-WinPE-Builder)
+for authorized recovery and installation preparation. Export required reports,
+verify recovered files and obtain approval before reinstalling Windows.
+DeployWorkstation runs only after booting the installed full Windows OS;
+it explicitly refuses environments advertising the WinPE/WinRE MiniNT marker
+before configuration or logging. It does not execute automatically from WinPE.
+
+After Windows boots, review the normal DeployWorkstation options and choose
+the intended configuration. Save logs to the approved technician case folder
+using the existing `-StructuredReportDirectory` option. After provisioning and
+any required restart, use [SystemTester](https://github.com/Pnwcomputers/SystemTester)
+for an authorized baseline assessment; review execution results rather than
+treating them as a health certification.
+
+### Shared technician case (optional)
+
+```powershell
+.\DeployWorkstation.ps1 -CaseRoot 'D:\PNWC-Cases' -CaseId 'PNWC-20261210-001' -NoPause
+```
+
+Supply both options to use the adjacent `toolkit/PNWC.Toolkit.psm1` module.
+The case is opened before provisioning begins; a missing module, invalid case,
+or inaccessible case destination stops provisioning. Existing single-file use
+without these options continues to work. The same case ID can be passed to
+SystemTester and the recovery tools. Case IDs use 1-64 ASCII letters, digits,
+underscores or hyphens, beginning with a letter or digit.
+
+The case receives a schema-versioned deployment result containing tool version,
+run counters, item results, restart requirement and failure detail. Shared
+`Succeeded`/`Partial`/`Failed` statuses use the toolkit contract; `nativeExitCode`
+retains this utility's existing 0 (success), 1 (critical failure), or 2 (warnings)
+interface. An item warning produces a shared `Partial` result even when legacy
+counters return 0. A case-result write failure returns warning exit 2 after an
+otherwise completed deployment. Legacy logs and HTML retain their existing
+locations; choose `-LogPath`, `-ReportPath` and `-StructuredReportDirectory`
+explicitly when collecting those files in the case. Forced termination can
+leave no final stage result. A successful execution result is not a deployment
+or health certification.
+
+The central [technician operations manual](https://github.com/Pnwcomputers/PNWC-WinPE-Builder/blob/a410c1f909c858ebe45ba3afafed342d2aaf1aed/docs/OPERATIONS.md)
+describes the case workflow and remaining bench validation. These changes do
+not establish production readiness or physical WinPE compatibility.
+
+Run the safe case/guard regression checks without provisioning:
+
+```powershell
+.\tests\Invoke-CaseContractTests.ps1
+```
+
+The suite parses the deployment script and exercises extracted reporting
+helpers plus the MiniNT guard in harmless child processes. All written data is
+disposable fixture data; it never executes provisioning or package management.
+
 # 📌 Version 5.5
 
 ## 🧹 Removal & Compatibility Fixes in v5.5
