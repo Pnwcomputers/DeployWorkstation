@@ -74,7 +74,22 @@ The suite parses the deployment script and exercises extracted reporting
 helpers plus the MiniNT guard in harmless child processes. All written data is
 disposable fixture data; it never executes provisioning or package management.
 
-# 📌 Version 5.5
+# 📌 Version 5.6
+
+## 🪟 Windows 11 Release Compatibility in v5.6
+
+| # | Area | Issue | Fix |
+|---|------|-------|-----|
+| 1 | winget uninstall | Names were matched anywhere in an app's name, so `Outlook` or `Remote Desktop` could reach classic Outlook or Remote Desktop Manager. | A package is removed only when its winget ID is on the list, by exact ID, after a check that the ID belongs to exactly one matching app. |
+| 2 | Mail and Calendar | Support ended Dec 31, 2024 and it no longer syncs, but 21H2-23H2 images still ship it. | Removed with the other Store apps. |
+| 3 | Cortana | Deprecated in 2023, still on pre-24H2 images. | Removed with the other Store apps. |
+| 4 | Copilot sidebar and Chat icon | Not apps, so package removal can't touch them on 21H2-23H2. | `TurnOffWindowsCopilot` per profile and `ChatIcon` = 3 (Pro and up). |
+| 5 | winget bootstrap | App Installer was installed without its dependencies, which fails on fresh 21H2/22H2 and LTSC images. | Dependencies for the machine's architecture installed first; App Installer provisioned for all users. |
+| 6 | 24H2 and later | Recall and Widgets stayed available. | `AllowRecallEnablement` = 0 and `AllowNewsAndInterests` = 0 (Pro and up). |
+| 7 | Reporting | Only the build number was logged. | Release (e.g. 23H2), update revision and x64/ARM64 in the log, HTML and JSON reports. |
+
+<details>
+<summary>🧹 Removal & Compatibility Fixes in v5.5</summary>
 
 ## 🧹 Removal & Compatibility Fixes in v5.5
 
@@ -90,6 +105,8 @@ disposable fixture data; it never executes provisioning or package management.
 | 8 | Execution policy | A Group Policy execution policy made `Set-ExecutionPolicy` print a red error at start-up. | Error suppressed (the launchers already pass `-ExecutionPolicy Bypass`). |
 | 9 | Edition detection | Home edition was detected from the localized OS name, so non-English Home installs were treated as Pro. | Uses the registry `EditionID`. |
 | 10 | PowerShell 5.1 | Non-ASCII characters in a BOM-less file can be misread by Windows PowerShell 5.1. | Script is plain ASCII (test enforces it). |
+
+</details>
 
 <details>
 <summary>🐛 Reliability Fixes in v5.4</summary>
@@ -415,7 +432,7 @@ Find winget IDs with: `winget search <AppName>`
 
 | System | Support | What runs |
 |--------|---------|-----------|
-| Windows 11 (all versions) | ✅ Full | Everything |
+| Windows 11 21H2 - 25H2 and later (x64, ARM64) | ✅ Full | Everything. Release-specific items are listed in [docs/COMPATABILITY.md](docs/COMPATABILITY.md) |
 | Windows 10 1809 (build 17763) and later | ✅ Full | Everything |
 | Windows 10 1507 - 1803 | ⚠️ Legacy mode | Store app removal (current user only on 1607 and earlier, which lack `Remove-AppxPackage -AllUsers`), McAfee removal, reinstall prevention, configuration. No app install/update: winget requires 1809+ |
 | Windows 8.1 | ⚠️ Legacy mode | Store app removal (current user + deprovisioning), McAfee removal, configuration |

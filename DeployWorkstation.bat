@@ -1,14 +1,14 @@
 @echo off
-title DeployWorkstation Launcher v5.5
+title DeployWorkstation Launcher v5.6
 REM ========================================================
 REM  DeployWorkstation.bat  -  Launcher for DeployWorkstation.ps1
-REM  Version 5.5 - PNWC Edition 11.28.2026
+REM  Version 5.6 - PNWC Edition 12.14.2026
 REM ========================================================
 
 setlocal enabledelayedexpansion
 
 echo.
-echo ===== DeployWorkstation Launcher v5.5 =====
+echo ===== DeployWorkstation Launcher v5.6 =====
 echo.
 
 REM 1) Check if we're already elevated
