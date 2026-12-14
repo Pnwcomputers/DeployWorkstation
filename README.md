@@ -20,9 +20,9 @@ A PowerShell-based, automated provisioning solution that transforms Windows 10 &
 
 ---
 
-## PNWC recovery-to-deployment handoff
+## PNWC WinPE Integration:
 
-Use [PNWC WinPE Builder](https://github.com/Pnwcomputers/PNWC-WinPE-Builder)
+You can use the [PNWC WinPE Builder](https://github.com/Pnwcomputers/PNWC-WinPE-Builder)
 for authorized recovery and installation preparation. Export required reports,
 verify recovered files and obtain approval before reinstalling Windows.
 DeployWorkstation runs only after booting the installed full Windows OS;
@@ -36,7 +36,7 @@ any required restart, use [SystemTester](https://github.com/Pnwcomputers/SystemT
 for an authorized baseline assessment; review execution results rather than
 treating them as a health certification.
 
-### Shared technician case (optional)
+### Shared Technician Case(s): _(Optional)_
 
 ```powershell
 .\DeployWorkstation.ps1 -CaseRoot 'D:\PNWC-Cases' -CaseId 'PNWC-20261210-001' -NoPause
