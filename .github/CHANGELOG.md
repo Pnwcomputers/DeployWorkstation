@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Policies (Pro, Enterprise and Education; Home ignores them and the log says so): legacy Copilot sidebar off for every profile (`TurnOffWindowsCopilot`, Windows 10 21H2+ / Windows 11 22H2-23H2), Teams Chat icon removed (`ChatIcon` = 3, Windows 11 21H2+), Widgets off (`AllowNewsAndInterests` = 0, Windows 11 21H2+), Recall removed (`AllowRecallEnablement` = 0, Windows 11 24H2+). Builds without a setting skip it
 - App Installer is provisioned for all users (`Add-AppxProvisionedPackage` with the release license) after a bootstrap, so accounts that sign in later get winget
 - Log, HTML report and JSON report show the Windows release (e.g. `23H2`), update revision (UBR) and architecture (`x64`, `arm64`, `x86`); ARM64 is read from `Win32_Processor`, so it is correct even under x64 emulation
+- Opt-in structured run reports (#24): `-StructuredReportDirectory <path>` writes a paired JSON and CSV file per run (schema v1) next to the existing log and HTML report; an unwritable folder logs a warning without changing the exit code
+- Technician cases (#25): `-CaseRoot` and `-CaseId` record a schema-versioned deployment result through `toolkit/PNWC.Toolkit.psm1`; the script refuses to run in WinPE/WinRE (MiniNT marker) before any configuration or logging; `tests/Invoke-CaseContractTests.ps1` checks both without provisioning
 - Tests: winget removal never uses names, leaves unrelated matches alone and refuses an ID that winget reports for two apps; removal list ID checks; row parsing; new Appx patterns; report fields
 
 ### Changed

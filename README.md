@@ -7,6 +7,7 @@
 
 ![Automation Level](https://img.shields.io/badge/Automation-Zero%20Touch-green)
 ![Windows Support](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)
+![Latest Release](https://img.shields.io/github/v/release/Pnwcomputers/DeployWorkstation)
 ![PowerShell Version](https://img.shields.io/badge/PowerShell-5.1%2B-blue)
 ![Enterprise Ready](https://img.shields.io/badge/Enterprise-Ready-purple)
 ![GitHub issues](https://img.shields.io/github/issues/Pnwcomputers/DeployWorkstation)
@@ -182,14 +183,16 @@ Other reliability improvements: `--include-unknown` on upgrades (handles apps wh
 ## ✨ Key Features
 
 - **🔐 Self-Elevating & Policy-Bypassing** — Automatically relaunches under Windows PowerShell 5.1 with `-ExecutionPolicy Bypass` and UAC elevation
-- **🗑️ UWP "Bloatware" Purge** — Comprehensive removal of built-in apps including Copilot, Teams, New Outlook, Clipchamp, OneDrive, Xbox, and more
+- **🗑️ UWP "Bloatware" Purge** — Comprehensive removal of built-in apps including Copilot, Teams, New Outlook, Clipchamp, OneDrive, Xbox, Mail and Calendar, Cortana, and more
+- **🎯 ID-Only winget Removal** *(new in 5.6)* — winget packages are removed only when their exact ID is on `$script:WingetRemovalApps` and belongs to one matching app, so look-alikes such as classic Outlook or Remote Desktop Manager are left alone
+- **🛑 Windows 11 Policy Cleanup** *(new in 5.6)* — Turns off the legacy Copilot sidebar, Teams Chat icon, Widgets and, on 24H2 and later, Recall (Pro, Enterprise and Education)
 - **⚙️ Win32/MSI Removal & DISM Cleanup** — Enterprise software removal via WinGet, DISM, and registry manipulation
 - **📦 Standard App Installation & Upgrade** — Automated install and in-place upgrade of essential third-party tools via WinGet
 - **🔎 Package ID Auto-Resolution** *(new in 5.3)* — Verifies every winget ID before install; recovers from renamed/retired IDs via per-app fallbacks and `winget search`, and logs replacement candidates
 - **🔄 Reboot-Aware Exit Handling** *(new in 5.3)* — Installs that succeed but require a restart are counted as success, flagged in the summary, and surfaced with a restart notice at end of run
-- **📋 Centralized Logging** — Detailed operation logs plus a dark-themed HTML report with system info summary and full event log
+- **📋 Centralized Logging** — Detailed operation logs plus a dark-themed HTML report with system info summary and full event log; the Windows release (e.g. 23H2), update revision and architecture are recorded since 5.6
 - **🔄 App Update Support** — Detects and upgrades already-installed applications in-place; safe to re-run on existing machines
-- **🛡️ Winget Auto-Bootstrap** — Automatically downloads and installs winget on OEM machines where it's missing or outdated (v5.3 requires winget 1.4+ and bootstraps it automatically)
+- **🛡️ Winget Auto-Bootstrap** — Automatically downloads and installs winget on OEM machines where it's missing or outdated (winget 1.4+ required). Since 5.6 it installs winget's dependencies for x64, ARM64 or x86 first and provisions App Installer for all users
 - **🔁 Smart Retry Logic** — Automatic retries with delay on genuinely transient errors (network faults, stale-manifest hash mismatches); reboot and policy errors are correctly identified instead of blindly retried
 - **🖥️ Windows Edition Awareness** — Detects Home vs. Pro/Enterprise and warns when policy keys will have no effect
 - **🗑️ OEM OneDrive Removal** — Three-path removal covering both Appx and embedded OEM binaries
@@ -214,6 +217,8 @@ Store apps are deprovisioned (so new users don't get them) and removed for **eve
 - 🥽 Mixed Reality Portal
 - 🖥️ Remote Desktop App
 - 🆘 Quick Assist
+- ✉️ Mail and Calendar (support ended December 31, 2024; still on 21H2-23H2 images)
+- 🎙️ Cortana (standalone app, deprecated in 2023; still on pre-24H2 images)
 - 📰 Microsoft consumer apps: News, Weather, Solitaire, Tips, Get Help, Feedback Hub, Microsoft 365 (Office) hub, Xbox app, and on Windows 10 People, Maps, Messaging, Mobile Plans, 3D Builder, 3D Viewer, Print 3D
 - 📣 Sponsored apps: LinkedIn, Facebook, Messenger, Instagram, WhatsApp, X/Twitter, TikTok, Spotify, Disney+, Netflix, Hulu, Prime Video, Amazon, Candy Crush and other King games, Shazam, Duolingo, Pandora, Flipboard, Viber, Photoshop Express, McAfee (Store edition), Dropbox OEM
 
@@ -224,6 +229,7 @@ Never removed: Microsoft Store, App Installer (winget), Calculator, Photos, Came
 - Turns off silent installs of "suggested" apps and Start/Settings/tips suggestions for every existing profile and the **Default profile** that new accounts are created from (works on Home and Pro)
 - Removes the OneDrive auto-setup entry from the Default profile so new users don't get OneDrive reinstalled
 - Writes the `CloudContent` consumer-experience policies (`DisableWindowsConsumerFeatures` and related). Windows honours these on Enterprise and Education only
+- Turns off the legacy Copilot sidebar for every profile (`TurnOffWindowsCopilot`), the Teams Chat icon (`ChatIcon` = 3), Widgets (`AllowNewsAndInterests` = 0) and, on 24H2 and later, Recall (`AllowRecallEnablement` = 0). These policies apply on Pro, Enterprise and Education; turning Recall off deletes saved snapshots and needs a restart
 
 > **What can't be removed this way:** on Windows 11 Home and Pro, the Instagram / LinkedIn / Spotify style icons in a *new* user's Start menu are often not installed apps but promotional pins that download the app on first click. They aren't packages, so there is nothing to uninstall; Microsoft only offers a policy to remove them on Enterprise and Education. They can be unpinned, or replaced by deploying a custom Start layout. Protected Windows components (error `0x80073CFA`) are reported and left in place.
 
@@ -282,6 +288,7 @@ Never removed: Microsoft Store, App Installer (winget), Calculator, Photos, Came
    git clone https://github.com/Pnwcomputers/DeployWorkstation.git
    cd DeployWorkstation
    ```
+   Or download `DeployWorkstation.ps1` and `DeployWorkstation.bat` from the [latest release](https://github.com/Pnwcomputers/DeployWorkstation/releases/latest). Technician case runs (`-CaseRoot`) also need the `toolkit` folder, so use a clone or the release's source zip for those.
 
 2. **💾 Prepare Deployment Media**
    ```cmd
@@ -453,14 +460,14 @@ Cmdlet parameters that only exist on newer builds (`Remove-AppxPackage -AllUsers
 
 **WinGet installation failures**
 
-- The script will attempt to auto-install/repair winget on OEM machines (v5.3 requires winget 1.4+ and bootstraps the current release automatically)
+- The script will attempt to auto-install/repair winget on OEM machines (winget 1.4+ required; the current release is bootstrapped automatically, with its dependencies for the machine's architecture)
 - Verify internet connectivity if bootstrap also fails
 - Update Windows to latest version
 
 **Bloatware returns after reboot**
 
 - Run script as Administrator
-- v5.5 deprovisions apps and updates every existing profile and the Default profile; check the HTML report's "Block sponsored app reinstalls" rows for a profile that could not be updated
+- Since v5.5 the script deprovisions apps and updates every existing profile and the Default profile; check the HTML report's "Block sponsored app reinstalls" rows for a profile that could not be updated
 - Promotional Start pins on Windows 11 Home/Pro are not apps and come back for new users (see "What can't be removed this way" above)
 - Check Group Policy restrictions
 
@@ -564,5 +571,5 @@ Built with ❤️ for efficiency, reliability, and zero-touch automation.
 
 ---
 
-*Updated November 2026*
+*Updated December 2026*
 *Tested on Windows 10 (1909+) and Windows 11 — Pro & Home Editions*
