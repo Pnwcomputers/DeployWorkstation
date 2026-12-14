@@ -1,0 +1,64 @@
+name: CI
+# Produces the `build` and `lint` checks that the main-branch ruleset requires.
+# The job names must stay exactly "build" and "lint" or the ruleset won't see them.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # There is nothing to compile, so "build" means every script must parse
+      # cleanly under both shells the toolkit supports.
+      - name: Parse all PowerShell files (PowerShell 7)
+        shell: pwsh
+        run: ./.github/scripts/Test-PowerShellParse.ps1
+
+      - name: Parse all PowerShell files (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./.github/scripts/Test-PowerShellParse.ps1
+
+      - name: Import the toolkit module
+        shell: powershell
+        run: |
+          Import-Module ./toolkit/PNWC.Toolkit.psm1 -Force -ErrorAction Stop
+          $cmds = (Get-Command -Module PNWC.Toolkit).Count
+          "PNWC.Toolkit imported, $cmds command(s) exported"
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest   # image ships PowerShell 7 with PSScriptAnalyzer preinstalled
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Import-Module PSScriptAnalyzer -ErrorAction Stop
+          "PSScriptAnalyzer $((Get-Module PSScriptAnalyzer).Version)"
+          $results = Invoke-ScriptAnalyzer -Path . -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
+
+          foreach ($r in $results) {
+            $level = if ($r.Severity -eq 'Error') { 'error' } else { 'warning' }
+            "::$level file=$($r.ScriptPath -replace [regex]::Escape("$PWD/"), ''),line=$($r.Line),title=$($r.RuleName)::$($r.Message)"
+          }
+
+          $summary = $results | Group-Object Severity | ForEach-Object { "| $($_.Name) | $($_.Count) |" }
+          @('### PSScriptAnalyzer', '| Severity | Count |', '|---|---|') + $summary |
+            Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+          # Only Error-level findings fail the check; warnings show as annotations.
+          $errors = @($results | Where-Object Severity -eq 'Error')
+          if ($errors.Count -gt 0) { throw "$($errors.Count) PSScriptAnalyzer error(s)" }
+          "No PSScriptAnalyzer errors ($(@($results).Count) warning/info finding(s))"
