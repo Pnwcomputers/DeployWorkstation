@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [5.6] - 2026-12-14
+
+### Fixed
+- winget bloatware removal matched any part of a name, so `Outlook` or `Remote Desktop` could reach classic Outlook (Microsoft 365 Apps), Remote Desktop Manager and similar tools. Removal now uses `$script:WingetRemovalApps`: the name only finds candidates, a package is removed only if its winget ID is on the list, always by exact ID, and only after `winget list --id <id> --exact` shows that ID belongs to exactly one installed app with a matching name (winget has listed Microsoft Edge under the `Microsoft.Teams` ID)
+- winget bootstrap installed the App Installer bundle without its dependencies, which fails on fresh 21H2/22H2 and LTSC images and fell through to the PSGallery repair step. It now installs the release's `DesktopAppInstaller_Dependencies.zip` frameworks for the machine's architecture (x64, ARM64 or x86) first
+
+### Added
+- Mail and Calendar (`microsoft.windowscommunicationsapps`) removed: support ended December 31, 2024 and it no longer syncs; still preinstalled on Windows 11 21H2-23H2 images
+- Cortana (`Microsoft.549981C3F5F10`) removed: the standalone app was deprecated in 2023 and still ships on pre-24H2 images
+- Policies (Pro, Enterprise and Education; Home ignores them and the log says so): legacy Copilot sidebar off for every profile (`TurnOffWindowsCopilot`, Windows 10 21H2+ / Windows 11 22H2-23H2), Teams Chat icon removed (`ChatIcon` = 3, Windows 11 21H2+), Widgets off (`AllowNewsAndInterests` = 0, Windows 11 21H2+), Recall removed (`AllowRecallEnablement` = 0, Windows 11 24H2+). Builds without a setting skip it
+- App Installer is provisioned for all users (`Add-AppxProvisionedPackage` with the release license) after a bootstrap, so accounts that sign in later get winget
+- Log, HTML report and JSON report show the Windows release (e.g. `23H2`), update revision (UBR) and architecture (`x64`, `arm64`, `x86`); ARM64 is read from `Win32_Processor`, so it is correct even under x64 emulation
+- Tests: winget removal never uses names, leaves unrelated matches alone and refuses an ID that winget reports for two apps; removal list ID checks; row parsing; new Appx patterns; report fields
+
+### Changed
+- `Remove-WingetApps` takes `-Apps` (name plus ID patterns) instead of `-AppPatterns`
+- The JSON run report adds `OsUbr`, `OsRelease` and `OsArchitecture`; the CSV columns are unchanged
+
+### Known limitations
+- Not yet run on hardware; see the PR for what still needs a test pass
+- Microsoft documents the `Windows Chat` policy key but not its value name; `ChatIcon` comes from community references
+- `AllowRecallEnablement` = 0 deletes any saved Recall snapshots and needs a restart to finish
+- A winget row whose ID is cut short (very narrow console) is skipped by the winget pass; Store editions are still removed by the Appx pass
+
 ## [5.5] - 2026-11-28
 
 ### Fixed

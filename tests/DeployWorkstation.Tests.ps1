@@ -26,7 +26,7 @@ BeforeAll {
         '$script:WingetMinVersion', '$script:WingetModern',
         '$script:WingetOkCodes', '$script:WingetRebootOkCodes', '$script:WingetTransientCodes',
         '$script:WingetNotFoundCode', '$script:WingetInstallInProgressCode', '$script:ResolvedIds',
-        '$script:AppxRemovalPatterns'
+        '$script:AppxRemovalPatterns', '$script:WingetRemovalApps'
     )
     $assignments = $script:Ast.FindAll({
         param($n)
@@ -40,7 +40,7 @@ BeforeAll {
         'Get-WingetVersionString', 'Test-WingetVersionOk', 'Get-WingetCompatArgs',
         'Get-WingetIdStatus', 'Test-WingetIdExists', 'Resolve-WingetPackageId',
         'Invoke-WingetWithRetry', 'Write-WingetDiagnostics', 'Get-UninstallCommand',
-        'Remove-WingetApps', 'Get-WingetListIds', 'Test-AppxErrorCode', 'Export-HtmlReport',
+        'Remove-WingetApps', 'Get-WingetListRows', 'Get-WingetListIds', 'Test-AppxErrorCode', 'Export-HtmlReport',
         'New-StructuredRunReport', 'Protect-SpreadsheetCell', 'ConvertTo-StructuredRunCsv',
         'Write-NewRunReportFile', 'Export-StructuredRunReports'
     )
@@ -384,7 +384,7 @@ Describe 'Remove-WingetApps' {
             if ($line -like 'list*') { return @{ Code = -1978335212; Out = 'No installed package found matching input criteria.' } }
             @{ Code = 0 }
         }
-        Remove-WingetApps -AppPatterns @('Clipchamp')
+        Remove-WingetApps -Apps @(@{ Name = 'Clipchamp'; Ids = @('*Clipchamp*') })
         $global:DWT_WingetCalls | Where-Object { $_ -like 'uninstall*' } | Should -BeNullOrEmpty
         $global:DWT_Results[0].Status | Should -Be 'SKIPPED'
     }
@@ -395,7 +395,7 @@ Describe 'Remove-WingetApps' {
             if ($line -like 'list*') { return @{ Code = 0; Out = @('Name      Id                   Version', 'Clipchamp Clipchamp.Clipchamp  1.0') } }
             @{ Code = -1978334967 }   # 0x8A150109
         }
-        Remove-WingetApps -AppPatterns @('Clipchamp')
+        Remove-WingetApps -Apps @(@{ Name = 'Clipchamp'; Ids = @('*Clipchamp*') })
         $global:DWT_Results[0].Status | Should -Be 'OK'
         $script:Summary.RebootNeeded  | Should -Be $true
     }
@@ -406,7 +406,7 @@ Describe 'Remove-WingetApps' {
             if ($line -like 'list*') { return @{ Code = 0; Out = @('Name      Id                   Version', 'Clipchamp Clipchamp.Clipchamp  1.0') } }
             @{ Code = -1978334966 }   # 0x8A15010A
         }
-        Remove-WingetApps -AppPatterns @('Clipchamp')
+        Remove-WingetApps -Apps @(@{ Name = 'Clipchamp'; Ids = @('*Clipchamp*') })
         $global:DWT_Results[0].Status | Should -Be 'WARN'
         $script:Summary.RebootNeeded  | Should -Be $true
     }
@@ -437,31 +437,144 @@ Describe 'Get-WingetListIds' {
     It 'returns nothing for output without a table' {
         @(Get-WingetListIds -Lines @('No installed package found matching input criteria.')).Count | Should -Be 0
     }
+
+    It 'returns each row with its name, keeping rows that share an ID' {
+        $out = @(
+            'Name                              Id               Version',
+            '-------------------------------------------------------------',
+            'Microsoft Edge                    Microsoft.Teams  131.0',
+            'Microsoft Teams (work or school)  Microsoft.Teams  25.1'
+        )
+        $rows = @(Get-WingetListRows -Lines $out)
+        $rows.Count   | Should -Be 2
+        $rows[0].Name | Should -Be 'Microsoft Edge'
+        $rows[1].Name | Should -Be 'Microsoft Teams (work or school)'
+        @(Get-WingetListIds -Lines $out) | Should -Be @('Microsoft.Teams')
+    }
 }
 
-Describe 'Remove-WingetApps with several matches' {
+Describe 'Remove-WingetApps only removes listed package IDs' {
     BeforeEach { Reset-Fakes }
 
-    It 'removes each matching package by exact ID when winget reports MULTIPLE_APPLICATIONS_FOUND' {
+    It 'removes listed IDs by exact ID and leaves other name matches alone' {
+        Reset-Fakes -Handler {
+            param($line)
+            if ($line -like 'list --name*') {
+                return @{ Code = 0; Out = @(
+                    'Name                          Id                                Version',
+                    '-------------------------------------------------------------------------',
+                    'Remote Desktop                Microsoft.RemoteDesktopClient     1.2.6',
+                    'Remote Desktop Manager        Devolutions.RemoteDesktopManager  2025.1') }
+            }
+            if ($line -like 'list --id Microsoft.RemoteDesktopClient*') {
+                return @{ Code = 0; Out = @(
+                    'Name            Id                             Version',
+                    '-------------------------------------------------------',
+                    'Remote Desktop  Microsoft.RemoteDesktopClient  1.2.6') }
+            }
+            @{ Code = 0 }
+        }
+        Remove-WingetApps -Apps @(@{ Name = 'Remote Desktop'; Ids = @('*Microsoft.RemoteDesktop*') })
+        # --disable-interactivity must arrive as ONE argument (5.4 splatted a bare string,
+        # which passes it one character per argument and makes every uninstall fail)
+        $global:DWT_WingetCalls | Should -Contain 'uninstall --id Microsoft.RemoteDesktopClient --exact --silent --force --accept-source-agreements --disable-interactivity'
+        $global:DWT_WingetCalls | Where-Object { $_ -like '*Devolutions*' -and $_ -like 'uninstall*' } | Should -BeNullOrEmpty
+        $global:DWT_WingetCalls | Where-Object { $_ -like 'uninstall --name*' } | Should -BeNullOrEmpty
+        @($global:DWT_Results | Where-Object { $_.Status -eq 'OK' }).Count | Should -Be 1
+        ($global:DWT_Log -join "`n") | Should -Match 'Devolutions\.RemoteDesktopManager'
+    }
+
+    It 'skips when only unrelated apps match the name (classic Outlook)' {
         Reset-Fakes -Handler {
             param($line)
             if ($line -like 'list*') {
                 return @{ Code = 0; Out = @(
-                    'Name                    Id                         Version',
-                    '-----------------------------------------------------------',
-                    'Microsoft Teams         MSTeams_8wekyb3d8bbwe      25.1',
-                    'Teams Machine-Wide      Microsoft.Teams.Classic    1.7') }
+                    'Name                                Id               Version',
+                    '-------------------------------------------------------------',
+                    'Microsoft Outlook LTSC              Microsoft.Office 16.0') }
             }
-            if ($line -like 'uninstall --name*') { return @{ Code = -1978335211 } }   # 0x8A150015
             @{ Code = 0 }
         }
-        Remove-WingetApps -AppPatterns @('Teams')
-        # --disable-interactivity must arrive as ONE argument (5.4 splatted a bare string,
-        # which passes it one character per argument and makes every uninstall fail)
-        $global:DWT_WingetCalls | Should -Contain 'uninstall --name Teams --silent --force --accept-source-agreements --disable-interactivity'
-        $global:DWT_WingetCalls | Should -Contain 'uninstall --id MSTeams_8wekyb3d8bbwe --exact --silent --force --accept-source-agreements --disable-interactivity'
-        $global:DWT_WingetCalls | Should -Contain 'uninstall --id Microsoft.Teams.Classic --exact --silent --force --accept-source-agreements --disable-interactivity'
-        @($global:DWT_Results | Where-Object { $_.Status -eq 'OK' }).Count | Should -Be 2
+        Remove-WingetApps -Apps @(@{ Name = 'Outlook'; Ids = @('*Microsoft.OutlookForWindows*') })
+        $global:DWT_WingetCalls | Where-Object { $_ -like 'uninstall*' } | Should -BeNullOrEmpty
+        $global:DWT_Results[0].Status | Should -Be 'SKIPPED'
+    }
+
+    It 'does not uninstall an ID that winget also reports for another app' {
+        # winget has listed Microsoft Edge under the Microsoft.Teams ID (winget-cli issue 4312)
+        Reset-Fakes -Handler {
+            param($line)
+            if ($line -like 'list --name*') {
+                return @{ Code = 0; Out = @(
+                    'Name                              Id               Version',
+                    '-------------------------------------------------------------',
+                    'Microsoft Teams (work or school)  Microsoft.Teams  25.1') }
+            }
+            if ($line -like 'list --id*') {
+                return @{ Code = 0; Out = @(
+                    'Name                              Id               Version',
+                    '-------------------------------------------------------------',
+                    'Microsoft Edge                    Microsoft.Teams  131.0',
+                    'Microsoft Teams (work or school)  Microsoft.Teams  25.1') }
+            }
+            @{ Code = 0 }
+        }
+        Remove-WingetApps -Apps @(@{ Name = 'Teams'; Ids = @('Microsoft.Teams*') })
+        $global:DWT_WingetCalls | Where-Object { $_ -like 'uninstall*' } | Should -BeNullOrEmpty
+        $global:DWT_Results[0].Status | Should -Be 'WARN'
+    }
+
+    It 'does not uninstall when the exact-ID check returns a differently named app' {
+        Reset-Fakes -Handler {
+            param($line)
+            if ($line -like 'list --name*') {
+                return @{ Code = 0; Out = @('Name             Id               Version', '-------------------------------------------', 'Microsoft Teams  Microsoft.Teams  25.1') }
+            }
+            if ($line -like 'list --id*') {
+                return @{ Code = 0; Out = @('Name             Id               Version', '-------------------------------------------', 'Microsoft Edge   Microsoft.Teams  131.0') }
+            }
+            @{ Code = 0 }
+        }
+        Remove-WingetApps -Apps @(@{ Name = 'Teams'; Ids = @('Microsoft.Teams*') })
+        $global:DWT_WingetCalls | Where-Object { $_ -like 'uninstall*' } | Should -BeNullOrEmpty
+    }
+
+    It 'does not guess by name when the ID column cannot be read' {
+        Reset-Fakes -Handler {
+            param($line)
+            if ($line -like 'list*') { return @{ Code = 0; Out = @('something unexpected') } }
+            @{ Code = 0 }
+        }
+        Remove-WingetApps -Apps @(@{ Name = 'Clipchamp'; Ids = @('*Clipchamp*') })
+        $global:DWT_WingetCalls | Where-Object { $_ -like 'uninstall*' } | Should -BeNullOrEmpty
+        $global:DWT_Results[0].Status | Should -Be 'SKIPPED'
+    }
+}
+
+Describe 'Winget removal list' {
+    It 'gives every entry a name and at least one ID pattern' {
+        foreach ($app in $script:WingetRemovalApps) {
+            $app.Name | Should -Not -BeNullOrEmpty
+            @($app.Ids).Count | Should -BeGreaterThan 0
+        }
+    }
+
+    It 'never matches the unrelated package ID <Id>' -ForEach @(
+        @{ Id = 'Devolutions.RemoteDesktopManager' }, @{ Id = 'Microsoft.Sysinternals.RDCMan' },
+        @{ Id = 'Microsoft.Office' }, @{ Id = 'Microsoft.Edge' }, @{ Id = 'Microsoft.EdgeWebView2Runtime' },
+        @{ Id = 'GitHub.Copilot' }, @{ Id = 'Microsoft.WindowsTerminal' }, @{ Id = 'Microsoft.DesktopAppInstaller' }
+    ) {
+        $hits = foreach ($app in $script:WingetRemovalApps) { @($app.Ids | Where-Object { $Id -like $_ }) }
+        @($hits) | Should -BeNullOrEmpty
+    }
+
+    It 'matches the package ID <Id>' -ForEach @(
+        @{ Id = 'Microsoft.Teams' }, @{ Id = 'Microsoft.Teams.Classic' }, @{ Id = 'MSIX\MSTeams_25.1.0.0_x64__8wekyb3d8bbwe' },
+        @{ Id = 'MSIX\Microsoft.OutlookForWindows_1.2025.0.0_x64__8wekyb3d8bbwe' }, @{ Id = 'Microsoft.RemoteDesktopClient' },
+        @{ Id = 'Microsoft.OneDrive' }, @{ Id = 'Clipchamp.Clipchamp' }
+    ) {
+        $hits = foreach ($app in $script:WingetRemovalApps) { @($app.Ids | Where-Object { $Id -like $_ }) }
+        @($hits).Count | Should -BeGreaterThan 0
     }
 }
 
@@ -469,7 +582,8 @@ Describe 'Appx removal list' {
     It 'includes <Pattern>' -ForEach @(
         @{ Pattern = '*LinkedIn*' }, @{ Pattern = '*Facebook*' }, @{ Pattern = '*Instagram*' },
         @{ Pattern = '*TikTok*' },   @{ Pattern = '*king.com.*' }, @{ Pattern = '*MSTeams*' },
-        @{ Pattern = '*MicrosoftTeams*' }
+        @{ Pattern = '*MicrosoftTeams*' }, @{ Pattern = '*microsoft.windowscommunicationsapps*' },
+        @{ Pattern = '*Microsoft.549981C3F5F10*' }
     ) {
         $script:AppxRemovalPatterns | Should -Contain $Pattern
     }
@@ -545,6 +659,9 @@ Describe 'Export-HtmlReport' {
         }
         $script:OsInfo       = [pscustomobject]@{ Caption = 'Microsoft Windows 11 Pro'; TotalVisibleMemorySize = 16777216; LastBootUpTime = (Get-Date).AddHours(-5) }
         $script:OsBuild      = 26100
+        $script:OsBuildFull  = '26100.4946'
+        $script:OsDisplayVersion = '24H2'
+        $script:OsArch       = 'arm64'
         $script:StartTime    = (Get-Date).AddMinutes(-3)
         $script:resolvedLang = 'en-US'
         $script:EventLog     = [System.Collections.Generic.List[hashtable]]::new()
@@ -578,6 +695,14 @@ Describe 'Export-HtmlReport' {
         $html | Should -Match ">$([regex]::Escape($script:Version))<"
         $html | Should -Not -Match 'class="reboot"'
     }
+
+    It 'shows the release, update revision and architecture' {
+        $script:UpdateMode = $false
+        Export-HtmlReport -OverallStatus 'SUCCESS'
+        $html = Get-Content $script:ReportPath -Raw
+        $html | Should -Match '>26100\.4946 \(24H2\)<'
+        $html | Should -Match 'Architecture</div><div class="value">arm64<'
+    }
 }
 
 Describe 'Opt-in structured run reports' {
@@ -585,6 +710,9 @@ Describe 'Opt-in structured run reports' {
         Reset-Fakes
         $script:StartTime = (Get-Date).AddMinutes(-2)
         $script:OsBuild = 26100
+        $script:OsUbr = 4946
+        $script:OsDisplayVersion = '24H2'
+        $script:OsArch = 'x64'
         $script:UpdateMode = $true
         $script:Summary.RebootNeeded = $true
         $script:Results = [System.Collections.Generic.List[hashtable]]::new()
@@ -618,6 +746,10 @@ Describe 'Opt-in structured run reports' {
         $rawJson = Get-Content -LiteralPath (Join-Path $directory "DeployWorkstation-$($report.RunId).json") -Raw
         $decoded = ConvertFrom-Json -InputObject $rawJson
         $decoded.SchemaVersion | Should -Be 1
+        $decoded.OsBuild | Should -Be 26100
+        $decoded.OsRelease | Should -Be '24H2'
+        $decoded.OsUbr | Should -Be 4946
+        $decoded.OsArchitecture | Should -Be 'x64'
         $decoded.ExitCode | Should -Be 2
         $decoded.OverallStatus | Should -Be 'WARNING'
         $decoded.Mode | Should -Be 'UPDATE'

@@ -5,7 +5,7 @@ setlocal
 :start
 echo.
 echo ==========================================
-echo   DeployWorkstation Quick Start v5.5
+echo   DeployWorkstation Quick Start v5.6
 echo   Pacific Northwest Computers
 echo ==========================================
 echo.
