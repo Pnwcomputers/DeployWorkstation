@@ -1,6 +1,11 @@
+# Rules for github/issue-labeler (see .github/workflows/auto-label.yml).
+# Each label has ONE regex: if a label lists several, issue-labeler applies it
+# only when ALL of them match. /.../i makes the match case-insensitive, and \b
+# keeps "doc" from matching "docker" and "error" from matching "terror".
+# Single quotes matter: in a double-quoted YAML string "\b" becomes a backspace.
 "bug":
-  - ".*(bug|error|fail|crash).*"
+  - '/\b(bugs?|errors?|crash(es|ed)?|fail(s|ed|ing|ure|ures)?|broken)\b/i'
 "enhancement":
-  - ".*(feature|enhancement|improvement).*"
+  - '/\b(features?|enhancements?|improvements?)\b/i'
 "documentation":
-  - ".*(doc|readme|guide).*"
+  - '/\b(docs?|documentation|readme|guides?)\b/i'

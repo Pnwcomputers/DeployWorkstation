@@ -12,8 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Auto label
-        uses: github/issue-labeler@v3.5   # no floating "v3" tag exists upstream
+        # Pinned to the v3.5 commit: a tag can be moved later, a commit SHA cannot.
+        uses: github/issue-labeler@ccca1e16fcb66762200e616fc29b57b940c1cb67 # v3.5
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           configuration-path: .github/labeler.yml
           enable-versioned-regex: 0
+          include-title: 1   # match the issue title as well as the body (default is body only)
