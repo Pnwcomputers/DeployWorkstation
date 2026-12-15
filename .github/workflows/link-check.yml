@@ -3,11 +3,17 @@ on:
   push:
     paths:
       - '**.md'
+      - '.github/workflows/link-check.yml'
   pull_request:
     paths:
       - '**.md'
+      - '.github/workflows/link-check.yml'
   schedule:
     - cron: '0 3 * * 1' # Every Monday at 3am UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   link-check:
@@ -15,6 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Link Checker
-        uses: lycheeverse/lychee-action@v1
+        # v2 fails the job when a link is broken (v1 only logged it and always passed).
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --verbose --no-progress './**/*.md'
+          fail: true
+          # 429 means a site rate-limited the runner, not that the link is broken.
+          args: --verbose --no-progress --accept '100..=103,200..=299,429' './**/*.md'
