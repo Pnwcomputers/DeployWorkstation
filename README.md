@@ -144,6 +144,8 @@ Other reliability improvements: `--include-unknown` on upgrades (handles apps wh
 - **🌐 Multi-Language Support** — Auto-detects locale via `Get-Culture`; ships with `en-US` and `es-ES`
 - **✅ Real-time Progress** — `Write-Progress` console bars throughout all major operations
 
+<a id="automated-removal-capabilities"></a>
+
 ## 🛡️ Automated Removal Capabilities
 
 ### UWP Applications Removed
