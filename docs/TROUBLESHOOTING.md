@@ -102,3 +102,30 @@ The example updates managed apps; it is not a dry run. For a report-only smoke t
 - **Privacy:** Reports are local and opt-in. Nothing uploads automatically. They do not contain the full event log, but can contain computer names, application names, paths, and error text. Restrict the destination and review reports before sharing.
 
 JSON parsing reference: [Microsoft PowerShell documentation](https://learn.microsoft.com/powershell/module/microsoft.powershell.utility/convertto-json?view=powershell-5.1).
+
+### Summarize Collected Run Reports
+
+On a machine with Python 3.9 or later, summarize one or more directories of
+collected schema-v1 JSON reports. This command does not run DeployWorkstation,
+modify inputs, upload reports, read CSVs, or process shared case results.
+
+```powershell
+python tools/summarize_run_reports.py 'C:\Reports\Batch A' 'C:\Reports\Batch B'
+```
+
+The tool reads matching `DeployWorkstation-<run-id>.json` files directly in each
+directory (not subdirectories), including UTF-8 with or without a BOM. It emits
+aggregate counts to stdout without computer names, report paths, run IDs, or
+error text. Reports over 8 MiB, malformed files, unsupported schemas, and
+inconsistent fields used by the rollup are counted as invalid. Equivalent
+copies of a run count once. If accepted files with the same run ID disagree,
+the entire run is excluded and counted as a conflict. A readable folder may
+still be missing exports; this tool cannot count machines that never wrote a
+report. A valid failed deployment may contain few or no item results and
+still counts as a failed run.
+
+The summarizer's exit status describes input coverage, not deployment success:
+`0` means complete with at least one counted run, `1` means no matching reports
+were found, and `2` means partial coverage from invalid files, unreadable
+directories, or conflicting IDs. Use the coverage counts before relying on
+partial results. Keep the raw reports private.

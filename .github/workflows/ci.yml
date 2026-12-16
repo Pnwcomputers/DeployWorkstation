@@ -36,6 +36,10 @@ jobs:
           $cmds = (Get-Command -Module PNWC.Toolkit).Count
           "PNWC.Toolkit imported, $cmds command(s) exported"
 
+      - name: Exercise the local report rollup
+        shell: pwsh
+        run: python -m unittest discover -s tests -p test_summarize_run_reports.py -v
+
   lint:
     name: lint
     runs-on: ubuntu-latest   # image ships PowerShell 7 with PSScriptAnalyzer preinstalled

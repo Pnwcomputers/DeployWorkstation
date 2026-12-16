@@ -538,7 +538,7 @@ disposable fixture data; it never executes provisioning or package management.
 - 🚀 Domain Integration
 - 🚀 Cloud Configuration Sync
 - 🚀 Windows Server Hardening Mode (no app install)
-- 📊 Fleet analytics: opt-in local [CSV/JSON export](docs/TROUBLESHOOTING.md#structured-run-reports) implemented here; centralized aggregation is a follow-up
+- 📊 Fleet analytics: opt-in local [CSV/JSON export](docs/TROUBLESHOOTING.md#structured-run-reports) implemented here; [local aggregation](docs/TROUBLESHOOTING.md#summarize-collected-run-reports) is available; centralized collection remains a follow-up
 
 ## 🤝 Contributing
 
