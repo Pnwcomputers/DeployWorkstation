@@ -533,12 +533,7 @@ disposable fixture data; it never executes provisioning or package management.
 
 ## 🔮 Roadmap
 
-- 🖥️ GUI Configuration Interface (pre-run checkbox dialog)
-- 🌐 Web-based Management Console
-- 🚀 Domain Integration
-- 🚀 Cloud Configuration Sync
-- 🚀 Windows Server Hardening Mode (no app install)
-- 📊 Fleet analytics: opt-in local [CSV/JSON export](docs/TROUBLESHOOTING.md#structured-run-reports) implemented here; [local aggregation](docs/TROUBLESHOOTING.md#summarize-collected-run-reports) is available; centralized collection remains a follow-up
+[ROADMAP.md](ROADMAP.md) says what is proven, what isn't and where the project is going. [TODO.md](TODO.md) lists the next steps in order.
 
 ## 🤝 Contributing
 

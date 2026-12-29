@@ -1,20 +1,32 @@
 name: Spell Check
 on:
   push:
+    branches: [ main ]
     paths:
       - '**.md'
+      - '**.ps1'
+      - '.github/workflows/spell-check.yml'
   pull_request:
     paths:
       - '**.md'
+      - '**.ps1'
+      - '.github/workflows/spell-check.yml'
+
+permissions:
+  contents: read
 
 jobs:
   spellcheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      # Installed from PyPI. The codespell action pulls an image from Docker Hub first,
+      # and failed on Dec 16, 2026 when Docker Hub refused the download.
+      - name: Install codespell
+        run: pipx install codespell==2.4.3
       - name: Spell Check
-        uses: codespell-project/actions-codespell@v2
-        with:
-          skip: .git,*.png,*.jpg
-          # Spanish (es-ES) strings, code identifiers, and the existing docs/COMPATABILITY.md file name
-          ignore_words_list: requiere,instale,administrar,inaccesible,accesible,informacion,pressenter,afterall,compatability
+        # Ignored: Spanish (es-ES) strings, code identifiers, and the existing docs/COMPATABILITY.md file name
+        run: >
+          codespell --skip '.git,*.png,*.jpg'
+          --ignore-words-list requiere,instale,administrar,inaccesible,accesible,informacion,pressenter,afterall,compatability
