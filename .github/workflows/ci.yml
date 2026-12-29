@@ -40,6 +40,10 @@ jobs:
         shell: pwsh
         run: python -m unittest discover -s tests -p test_summarize_run_reports.py -v
 
+      - name: Roadmap and to-do layout
+        shell: pwsh
+        run: python .github/scripts/check_roadmap.py
+
   lint:
     name: lint
     runs-on: ubuntu-latest   # image ships PowerShell 7 with PSScriptAnalyzer preinstalled
