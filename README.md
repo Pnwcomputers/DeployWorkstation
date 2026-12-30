@@ -307,6 +307,8 @@ DeployWorkstation is safe to run on already-deployed workstations. The upgrade l
 | `2` | Completed with warnings — one or more apps or config keys failed (see log / HTML report) |
 | `1` | Critical error — the run stopped early (e.g. winget unavailable) |
 
+`DeployWorkstation.bat` ends with the same code, so a remote management tool that starts the launcher sees the result. Start it elevated: without elevation it opens a new elevated window and ends with `0` right away.
+
 ### Adding Applications
 
 To add or change which apps are installed, edit the `$script:ManagedApps` array near the top of `DeployWorkstation.ps1`. Each entry needs a winget ID and a display name; an optional `Fallbacks` list holds alternate IDs to try if the primary one is ever renamed or retired:

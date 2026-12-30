@@ -7,6 +7,9 @@ REM ========================================================
 
 setlocal enabledelayedexpansion
 
+REM Exit code of this launcher. Replaced by the script's own code after a run.
+set "rc=0"
+
 echo.
 echo ===== DeployWorkstation Launcher v5.6 =====
 echo.
@@ -134,4 +137,4 @@ popd
 echo.
 echo Press any key to close...
 pause >nul
-exit /b 0
+exit /b %rc%
