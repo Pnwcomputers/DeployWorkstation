@@ -15,26 +15,6 @@ New ideas go in as proposals, at the end, marked "proposal" under From.
 
 ## Open
 
-### DW-01: The launcher passes on the result of the run
-
-- **Milestone:** M1
-- **Needs:** nothing
-- **From:** review of Dec 29
-- **Why:** `DeployWorkstation.bat` shows whether the run worked, but always ends with exit code 0. A remote management tool that starts the launcher sees success after a failed run.
-- **Where:** `DeployWorkstation.bat` (`:normal_exit`), `tests/`
-- **Done when:** a CI step runs the launcher's ending with a stand-in script that exits 0, 1 and 2, and the launcher ends with the same code each time.
-- **Issue:** none yet
-
-### DW-02: Both launchers always have Windows line endings
-
-- **Milestone:** M1
-- **Needs:** nothing
-- **From:** review of Dec 29
-- **Why:** `DeployWorkstation.bat` and `QuickStart.cmd` are stored with Linux line endings and nothing converts them in a ZIP download. Both use `goto` labels, and `cmd.exe` can miss a label in a file like that. SystemTester already has a rule and a check for this.
-- **Where:** `.gitattributes`, a batch check like `batch-lint.yml` in SystemTester
-- **Done when:** `git check-attr eol` says `crlf` for both files, and a check fails when a `goto` or `call` has no matching label.
-- **Issue:** none yet
-
 ### DW-03: An app that was only partly removed gets a warning
 
 - **Milestone:** M1
@@ -117,4 +97,7 @@ New ideas go in as proposals, at the end, marked "proposal" under From.
 
 ## Done
 
-Nothing yet. Work finished before this list started is in the [changelog](.github/CHANGELOG.md).
+Work finished before this list started is in the [changelog](.github/CHANGELOG.md).
+
+- DW-01: `DeployWorkstation.bat` ends with the exit code of the run, and a test in CI checks 0, 1 and 2 with a stand-in script (Dec 29, 2026)
+- DW-02: `DeployWorkstation.bat` and `QuickStart.cmd` always get Windows line endings, and CI fails on a missing `goto` or `call` label (Dec 29, 2026)

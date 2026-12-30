@@ -9,6 +9,14 @@ BeforeDiscovery {
         Get-ChildItem (Join-Path (Split-Path $PSScriptRoot -Parent) 'config/Examples/*.json') -ErrorAction SilentlyContinue |
             ForEach-Object { @{ Name = $_.Name; Path = $_.FullName } }
     )
+
+    # The launcher asks for elevation when it isn't elevated, so only run it
+    # where it already is. Never skipped on the CI runner.
+    $canRunLauncher = $false
+    if ($env:OS -eq 'Windows_NT') {
+        $canRunLauncher = [bool]$env:CI -or ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+            [Security.Principal.WindowsBuiltInRole]::Administrator)
+    }
 }
 
 BeforeAll {
@@ -794,5 +802,85 @@ Describe 'Opt-in structured run reports' {
         { Export-StructuredRunReports -Directory $path -Report $report } | Should -Not -Throw
         ($global:DWT_Log -join "`n") | Should -Match '\[WARN\] Could not save structured report'
         (Get-Content -LiteralPath $path) | Should -Be 'not a directory'
+    }
+}
+
+Describe 'Batch file check' {
+    BeforeAll {
+        $script:BatchCheck = Join-Path $script:RepoRoot '.github/scripts/Test-BatchFiles.ps1'
+        $script:BatchCopy  = Join-Path $TestDrive 'copy.cmd'
+        $script:BatchText  = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'QuickStart.cmd'))
+    }
+
+    It 'passes the launchers in the repository' {
+        & $script:BatchCheck | Out-Null
+        $LASTEXITCODE | Should -Be 0
+    }
+
+    It 'fails when a goto has no matching label' {
+        [IO.File]::WriteAllText($script:BatchCopy, $script:BatchText.Replace(':start', ':begin'))
+        (& $script:BatchCheck -Path $script:BatchCopy) -join "`n" | Should -Match "label that doesn't exist: start"
+        $LASTEXITCODE | Should -Be 1
+    }
+
+    It 'fails when a call has no matching label' {
+        [IO.File]::WriteAllText($script:BatchCopy, "@echo off`r`ncall :missing`r`nexit /b 0`r`n")
+        (& $script:BatchCheck -Path $script:BatchCopy) -join "`n" | Should -Match "label that doesn't exist: missing"
+        $LASTEXITCODE | Should -Be 1
+    }
+
+    It 'fails on Linux line endings' {
+        [IO.File]::WriteAllText($script:BatchCopy, $script:BatchText.Replace("`r`n", "`n"))
+        (& $script:BatchCheck -Path $script:BatchCopy) -join "`n" | Should -Match 'without a Windows line ending'
+        $LASTEXITCODE | Should -Be 1
+    }
+}
+
+Describe 'Launcher exit code' {
+    BeforeAll {
+        # Runs a copy of the launcher next to a stand-in script, in a folder of
+        # its own. DeployWorkstation.ps1 itself is never copied or started.
+        function Invoke-LauncherCopy {
+            param([string]$Choice, [string]$StandIn)
+            $folder = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            New-Item -Path $folder -ItemType Directory | Out-Null
+            Copy-Item -LiteralPath (Join-Path $script:RepoRoot 'DeployWorkstation.bat') -Destination $folder
+            if ($StandIn) { Set-Content -LiteralPath (Join-Path $folder 'DeployWorkstation.ps1') -Value $StandIn -Encoding Ascii }
+            $menuInput = Join-Path $folder 'input.txt'
+            Set-Content -LiteralPath $menuInput -Value $Choice -Encoding Ascii
+            $process = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList '/d', '/c', '.\DeployWorkstation.bat' `
+                -WorkingDirectory $folder -RedirectStandardInput $menuInput -RedirectStandardOutput (Join-Path $folder 'output.txt') `
+                -NoNewWindow -PassThru
+            $null = $process.Handle   # keeps ExitCode readable in Windows PowerShell 5.1
+            if (-not $process.WaitForExit(60000)) {
+                & "$env:SystemRoot\System32\taskkill.exe" /T /F /PID $process.Id | Out-Null
+                throw 'The launcher did not end within 60 seconds.'
+            }
+            return [pscustomobject]@{
+                ExitCode = $process.ExitCode
+                Output   = [IO.File]::ReadAllText((Join-Path $folder 'output.txt'))
+            }
+        }
+    }
+
+    It 'ends with <Code> when the script ends with <Code>' -Skip:(-not $canRunLauncher) -ForEach @(
+        @{ Code = 0; Message = 'completed successfully' }
+        @{ Code = 1; Message = 'finished with errors' }
+        @{ Code = 2; Message = 'completed with warnings' }
+    ) {
+        $run = Invoke-LauncherCopy -Choice '1' -StandIn "Write-Output 'stand-in ran'; exit $Code"
+        $run.Output   | Should -Match 'stand-in ran'
+        $run.Output   | Should -Match $Message
+        $run.ExitCode | Should -Be $Code
+    }
+
+    It 'ends with 0 when the user picks Exit' -Skip:(-not $canRunLauncher) {
+        $run = Invoke-LauncherCopy -Choice '6' -StandIn 'exit 2'
+        $run.Output   | Should -Match 'Exiting'
+        $run.ExitCode | Should -Be 0
+    }
+
+    It 'ends with 1 when the script is missing' -Skip:(-not $canRunLauncher) {
+        (Invoke-LauncherCopy -Choice '1').ExitCode | Should -Be 1
     }
 }

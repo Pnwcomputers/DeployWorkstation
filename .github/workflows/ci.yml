@@ -29,6 +29,10 @@ jobs:
         shell: powershell
         run: ./.github/scripts/Test-PowerShellParse.ps1
 
+      - name: Check the batch launchers (line endings, goto labels)
+        shell: powershell
+        run: ./.github/scripts/Test-BatchFiles.ps1
+
       - name: Import the toolkit module
         shell: powershell
         run: |
