@@ -1677,7 +1677,7 @@ function Remove-AppxPackages {
             }
 
             if ($failed -gt 0) {
-                $status = if ($removed -gt 0) { 'OK' } else { 'WARN' }
+                $status = 'WARN'
                 $detail = "$(T 'Removed') $removed, $(T 'InstallFail') $failed - $lastError"
             } elseif ($removed -gt 0) {
                 $status = 'OK'

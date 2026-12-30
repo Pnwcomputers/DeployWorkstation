@@ -48,7 +48,7 @@ BeforeAll {
         'Get-WingetVersionString', 'Test-WingetVersionOk', 'Get-WingetCompatArgs',
         'Get-WingetIdStatus', 'Test-WingetIdExists', 'Resolve-WingetPackageId',
         'Invoke-WingetWithRetry', 'Write-WingetDiagnostics', 'Get-UninstallCommand',
-        'Remove-WingetApps', 'Get-WingetListRows', 'Get-WingetListIds', 'Test-AppxErrorCode', 'Export-HtmlReport',
+        'Remove-WingetApps', 'Get-WingetListRows', 'Get-WingetListIds', 'Test-AppxErrorCode', 'Remove-AppxPackages', 'Export-HtmlReport',
         'New-StructuredRunReport', 'Protect-SpreadsheetCell', 'ConvertTo-StructuredRunCsv',
         'Write-NewRunReportFile', 'Export-StructuredRunReports'
     )
@@ -615,6 +615,84 @@ Describe 'Appx removal list' {
         $byHr = [System.Management.Automation.ErrorRecord]::new($ex, 'x', 'NotSpecified', $null)
         Test-AppxErrorCode $byHr '0x80073CFA' | Should -Be $true
         Test-AppxErrorCode $byHr '0x80073CF1' | Should -Be $false
+    }
+}
+
+Describe 'Remove-AppxPackages result status' {
+    BeforeAll {
+        # Shadow every Appx/DISM command that the extracted function can call.
+        # These stand-ins are used on both Windows and non-Windows runners.
+        function Get-AppxPackage {
+            [CmdletBinding()]
+            param([switch]$AllUsers, [string]$Name, [string]$PackageTypeFilter)
+            if ($PackageTypeFilter -eq 'Bundle') { return }
+            @(
+                [pscustomobject]@{ Name = 'Fixture.App.One'; PackageFullName = 'Fixture.App.One_1'; NonRemovable = $false; IsFramework = $false; PackageUserInformation = @() }
+                [pscustomobject]@{ Name = 'Fixture.App.Two'; PackageFullName = 'Fixture.App.Two_1'; NonRemovable = $false; IsFramework = $false; PackageUserInformation = @() }
+            ) | Where-Object { $_.Name -like $Name }
+        }
+        function Remove-AppxPackage {
+            [CmdletBinding()]
+            param([string]$Package, [switch]$AllUsers, [string]$User)
+            $script:AppxFixtureCalls.Add($Package)
+            if ($Package -in $script:AppxFixtureFailures) { throw 'Fixture removal failed' }
+        }
+        function Get-AppxProvisionedPackage {
+            [CmdletBinding()]
+            param([switch]$Online)
+        }
+        function Remove-AppxProvisionedPackage {
+            [CmdletBinding()]
+            param([switch]$Online, [string]$PackageName, [switch]$AllUsers)
+            throw 'Unexpected provisioned package in fixture'
+        }
+
+        # Never permit a test to reach the workstation's real removal commands.
+        foreach ($name in @('Get-AppxPackage', 'Remove-AppxPackage', 'Get-AppxProvisionedPackage', 'Remove-AppxProvisionedPackage')) {
+            if ((Get-Command $name).CommandType -ne 'Function') { throw "$name fake is not in effect; aborting tests" }
+        }
+    }
+
+    BeforeEach {
+        Reset-Fakes
+        $script:SavedAppxPatterns = $script:AppxRemovalPatterns
+        $script:SavedAppxRemoved = $script:Summary.AppxRemoved
+        $script:AppxRemovalPatterns = @('Fixture.App.*')
+        $script:Summary.AppxRemoved = 0
+        $script:AppxFixtureCalls = [System.Collections.Generic.List[string]]::new()
+        $script:AppxFixtureFailures = @()
+    }
+
+    AfterEach {
+        $script:AppxRemovalPatterns = $script:SavedAppxPatterns
+        $script:Summary.AppxRemoved = $script:SavedAppxRemoved
+    }
+
+    It 'reports WARN when one package is removed and another fails' {
+        $script:AppxFixtureFailures = @('Fixture.App.Two_1')
+        Remove-AppxPackages
+        $script:AppxFixtureCalls.Count | Should -Be 2
+        $script:Summary.AppxRemoved | Should -Be 1
+        $global:DWT_Results.Count | Should -Be 1
+        $global:DWT_Results[0].Status | Should -Be 'WARN'
+        $global:DWT_Results[0].Detail | Should -Match 'Fixture removal failed'
+    }
+
+    It 'reports OK when both packages are removed' {
+        Remove-AppxPackages
+        $script:AppxFixtureCalls.Count | Should -Be 2
+        $script:Summary.AppxRemoved | Should -Be 2
+        $global:DWT_Results.Count | Should -Be 1
+        $global:DWT_Results[0].Status | Should -Be 'OK'
+    }
+
+    It 'still reports WARN when both package removals fail' {
+        $script:AppxFixtureFailures = @('Fixture.App.One_1', 'Fixture.App.Two_1')
+        Remove-AppxPackages
+        $script:AppxFixtureCalls.Count | Should -Be 2
+        $script:Summary.AppxRemoved | Should -Be 0
+        $global:DWT_Results.Count | Should -Be 1
+        $global:DWT_Results[0].Status | Should -Be 'WARN'
     }
 }
 

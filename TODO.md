@@ -15,16 +15,6 @@ New ideas go in as proposals, at the end, marked "proposal" under From.
 
 ## Open
 
-### DW-03: An app that was only partly removed gets a warning
-
-- **Milestone:** M1
-- **Needs:** nothing
-- **From:** review of Dec 29
-- **Why:** when one package of an app is removed and another fails, the report marks the app OK and puts the failure in the detail text.
-- **Where:** `DeployWorkstation.ps1`, `Remove-AppxPackages` (the `$failed -gt 0` branch)
-- **Done when:** a Pester test with one success and one failure gets `WARN`, and all-success still gets `OK`.
-- **Issue:** none yet
-
 ### DW-04: Settings reach work and school accounts
 
 - **Milestone:** M1
@@ -101,3 +91,4 @@ Work finished before this list started is in the [changelog](.github/CHANGELOG.m
 
 - DW-01: `DeployWorkstation.bat` ends with the exit code of the run, and a test in CI checks 0, 1 and 2 with a stand-in script (Dec 29, 2026)
 - DW-02: `DeployWorkstation.bat` and `QuickStart.cmd` always get Windows line endings, and CI fails on a missing `goto` or `call` label (Dec 29, 2026)
+- DW-03: Partial Appx removal is reported as `WARN`; Pester covers mixed success, all-success and all-failure with stand-ins (Dec 30, 2026; #40).
