@@ -23,7 +23,7 @@ These tests use stand-ins for winget and Windows. They don't set up a PC.
 
 A technician can trust the exit code, the launcher and the report without reading the log.
 
-- **Status:** not started
+- **Status:** in progress, DW-01 and DW-02 are done
 - **Done when:** DW-01 to DW-05 are done, each with a test that fails on the old behavior.
 
 ### M2: Version 5.6 proven on real PCs

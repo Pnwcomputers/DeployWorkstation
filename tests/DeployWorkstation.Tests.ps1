@@ -805,6 +805,37 @@ Describe 'Opt-in structured run reports' {
     }
 }
 
+Describe 'Batch file check' {
+    BeforeAll {
+        $script:BatchCheck = Join-Path $script:RepoRoot '.github/scripts/Test-BatchFiles.ps1'
+        $script:BatchCopy  = Join-Path $TestDrive 'copy.cmd'
+        $script:BatchText  = [IO.File]::ReadAllText((Join-Path $script:RepoRoot 'QuickStart.cmd'))
+    }
+
+    It 'passes the launchers in the repository' {
+        & $script:BatchCheck | Out-Null
+        $LASTEXITCODE | Should -Be 0
+    }
+
+    It 'fails when a goto has no matching label' {
+        [IO.File]::WriteAllText($script:BatchCopy, $script:BatchText.Replace(':start', ':begin'))
+        (& $script:BatchCheck -Path $script:BatchCopy) -join "`n" | Should -Match "label that doesn't exist: start"
+        $LASTEXITCODE | Should -Be 1
+    }
+
+    It 'fails when a call has no matching label' {
+        [IO.File]::WriteAllText($script:BatchCopy, "@echo off`r`ncall :missing`r`nexit /b 0`r`n")
+        (& $script:BatchCheck -Path $script:BatchCopy) -join "`n" | Should -Match "label that doesn't exist: missing"
+        $LASTEXITCODE | Should -Be 1
+    }
+
+    It 'fails on Linux line endings' {
+        [IO.File]::WriteAllText($script:BatchCopy, $script:BatchText.Replace("`r`n", "`n"))
+        (& $script:BatchCheck -Path $script:BatchCopy) -join "`n" | Should -Match 'without a Windows line ending'
+        $LASTEXITCODE | Should -Be 1
+    }
+}
+
 Describe 'Launcher exit code' {
     BeforeAll {
         # Runs a copy of the launcher next to a stand-in script, in a folder of

@@ -1,3 +1,6 @@
+# Batch files need Windows line endings, or cmd.exe can miss a goto label.
+*.bat text eol=crlf
+*.cmd text eol=crlf
 
 # Preserve identical vendored contract bytes across all toolkit repositories.
 toolkit/* -text -eol
